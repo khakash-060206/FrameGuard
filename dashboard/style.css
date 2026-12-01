@@ -243,17 +243,17 @@ tr.unseen td { background: var(--warn-wash); }
 .field { display: grid; gap: 5px; font-size: 12px; color: var(--muted); margin-bottom: 14px; }
 .field select { width: 100%; }
 .status-line { font-size: 14px; color: var(--ink-2); margin-top: 12px; min-height: 22px; }
-.preview { min-height: 280px; display: grid; place-items: center; background: var(--surface-2); border-radius: 8px; margin-top: 14px; overflow: hidden; color: var(--muted); font-size: 14px; }
+.preview { min-height: 280px; display: grid; place-items: center; padding: 12px; background: var(--surface-2); border-radius: 8px; margin-top: 14px; overflow: hidden; color: var(--muted); font-size: 14px; }
 .preview img, .preview video { max-width: 100%; max-height: 420px; display: block; }
-.verdict { border-radius: 10px; padding: 20px 22px; margin-bottom: 18px; border: 1px solid var(--rule); border-left-width: 6px; background: var(--surface-2); display: grid; gap: 8px; }
+.verdict { border-radius: 10px; padding: 20px 22px; margin-bottom: 18px; border: 1.5px solid var(--rule); background: var(--surface-2); display: grid; gap: 8px; }
 .verdict strong { font-family: var(--figure); font-stretch: 87.5%; font-size: 28px; font-weight: 600; line-height: 1.1; }
 .verdict p { font-variant-numeric: tabular-nums; }
 .verdict small { color: var(--ink-2); line-height: 1.6; }
-.verdict.manipulated { border-left-color: var(--crit); background: var(--crit-wash); }
+.verdict.manipulated { border-color: var(--crit); background: var(--crit-wash); }
 .verdict.manipulated strong { color: var(--crit-ink); }
-.verdict.real { border-left-color: var(--good); background: var(--good-wash); }
+.verdict.real { border-color: var(--good); background: var(--good-wash); }
 .verdict.real strong { color: var(--good-ink); }
-.verdict.uncertain { border-left-color: var(--warn); background: var(--warn-wash); }
+.verdict.uncertain { border-color: var(--warn); background: var(--warn-wash); }
 .verdict.uncertain strong { color: var(--warn-ink); }
 .score-scale { position: relative; height: 34px; margin-top: 6px; }
 .score-scale .track { position: absolute; left: 0; right: 0; top: 12px; height: 8px; border-radius: 4px; background: var(--grid); }
