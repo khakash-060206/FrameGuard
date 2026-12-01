@@ -234,6 +234,7 @@ function results() {
   const confident = label => (s?.preds || []).filter(p => p.label === label && (p.score >= s.m.threshold) !== (p.label === 1)).sort((a, b) => Math.abs(b.score - s.m.threshold) - Math.abs(a.score - s.m.threshold)).slice(0, 6);
   const wrong = [...confident(1), ...confident(0)];  // six missed fakes and six false alarms
   table('errors-table', ['Video', 'Dataset', 'Actually', 'Score', 'Predicted'], wrong.map(p => [p.video_id, p.dataset, p.label ? 'Manipulated' : 'Real', dec(p.score), p.label ? 'Real (missed fake)' : 'Manipulated (false alarm)']), {numeric: [3]});
+  extraResults(domain);
   predictionTable();
   const excluded = (report?.unassessed || []).filter(p => p.dataset === domain || domain === 'All datasets' || (domain.startsWith('FF++') && p.dataset === 'FaceForensics++'));
   const reasons = {};
@@ -241,6 +242,29 @@ function results() {
   $('exclusions').textContent = report ? `${num(s?.m.count)} videos scored. ${excluded.length ? `${num(excluded.length)} in these datasets could not be scored: ${Object.entries(reasons).sort((a, b) => b[1] - a[1]).map(([r, n]) => `${r.toLowerCase()} (${num(n)})`).join(', ')}.` : 'None were excluded.'} ${report.note || ''}` : '';
 }
 
+function extraResults(domain) {
+  const image = currentReport()?.image_level, m = image?.metrics?.[domain] || image?.metrics?.['All datasets'];
+  $('image-tiles').replaceChildren();
+  if (m) {
+    const group = image.metrics[domain] ? domain : 'All datasets';
+    for (const [label, value, note] of [['ROC-AUC', dec(m.site_threshold.roc_auc), m.auc_ci ? `95% CI ${dec(m.auc_ci[0])} to ${dec(m.auc_ci[1])}` : ''],
+      ['Accuracy on the site', pct(m.site_threshold.accuracy), `threshold ${dec(image.threshold_site)}, as Try it uses`],
+      ['With an image threshold', pct(m.frame_threshold.accuracy), `threshold ${dec(image.threshold_frames)}, chosen on validation crops`],
+      ['Face crops', num(m.frames), `from ${num(m.videos)} test videos`]]) {
+      const t = el('div', undefined, 'tile'); t.append(el('span', label), el('strong', value), el('small', note)); $('image-tiles').append(t);
+    }
+    $('image-note').textContent = `${group}. Crops from one video are correlated, so the interval resamples whole videos. Accuracy here is per crop, not per video.`;
+  } else { $('image-tiles').append(el('p', 'Saved by evaluations from Run 3 onwards.', 'empty')); $('image-note').textContent = ''; }
+  const robust = state.robustness, short = ['Original', 'Q75', 'Q50', 'Q30', 'Q15', '1/2', '1/3', '1/4'];
+  const group = robust?.conditions?.[0]?.metrics?.temporal?.[domain] ? domain : 'All datasets';
+  const points = model => (robust?.conditions || []).map((c, i) => [i, c.metrics?.[model]?.[group]?.roc_auc]);
+  const values = [...points('temporal'), ...points('spatial')].map(p => p[1]).filter(finite);
+  C.lineChart($('robust-chart'), {title: 'Robustness to quality loss', empty: 'Saved by runs from Run 3 onwards.',
+    x: {min: 0, max: Math.max(1, short.length - 1), label: 'Quality loss (JPEG quality or downscale factor)', ticks: short.map((_, i) => i), format: v => short[v] ?? ''},
+    y: {min: values.length ? Math.max(0, Math.floor(Math.min(...values) * 10) / 10) : 0, max: 1, label: 'ROC-AUC'},
+    series: [{name: 'CNN + LSTM', key: 'k-lstm', markers: true, points: points('temporal')}, {name: 'CNN only', key: 'k-cnn', markers: true, points: points('spatial')}]});
+  $('robust-note').textContent = robust ? `${group}, first ${robust.frames_per_video} face crops per test video, degraded and re-scored at the model's own thresholds.` : 'ROC-AUC after re-compressing or shrinking the test faces.';
+}
 function predictionTable() {
   const name = $('report-select').value, report = currentReport(), model = $('model-select').value, domain = $('domain-select').value;
   const s = stats(name, report, model, domain);
@@ -278,6 +302,12 @@ function training() {
   table('epoch-table', ['Epoch', 'Samples', 'Train loss', 'Val. loss', 'Train acc.', 'Val. acc.', 'Val. AUC', 'Val. F1'], epochs.map(e => [
     e.epoch, num(e.training_samples), dec(e.training_loss), dec(e.validation_loss), pct(e.training_accuracy), pct(e.validation?.accuracy), dec(e.validation?.roc_auc), dec(e.validation?.f1)]),
     {numeric: [1, 2, 3, 4, 5, 6, 7], emph: i => epochs[i] === best});
+  const ab = state.ablation, sd = v => v ? `${dec(v[0])} ± ${dec(v[1])}` : '–';
+  table('ablation-table', ['Cell', 'Window', 'Val. ROC-AUC', 'Test ROC-AUC', 'Test F1', 'Unseen method ROC-AUC', ''], (ab?.variants || []).map(v => [
+    v.cell.toUpperCase(), `${v.window} frames (${v.seconds} s)`, sd(v.val_auc), sd(v.test_auc_common), sd(v.test_f1_common), sd(v.unseen_auc),
+    v.cell === ab.selected.cell && v.window === ab.selected.window ? tag('Best on validation', 'good') : v.cell === ab.deployed.cell && v.window === ab.deployed.window ? tag('Deployed') : '']),
+    {numeric: [2, 3, 4, 5]});
+  $('ablation-note').textContent = ab ? `Mean ± standard deviation over ${ab.seeds.length} seeds. Chosen on validation only; test scores are on the ${num(ab.common_test_videos)} test videos every window length can score.` : 'Saved by runs from Run 3 onwards.';
   const e = state.experiment || {}, card = $('model-card'); card.replaceChildren();
   const dl = el('dl'); dl.className = 'fact'; const add = (k, v) => { if (v !== undefined && v !== null && v !== '') dl.append(el('dt', k), el('dd', String(v))); };
   const factHolder = el('div', undefined, 'fact'); factHolder.style.padding = '0';
@@ -288,6 +318,8 @@ function training() {
   add('Epochs per stage', e.epochs_per_stage); add('Batch size', e.batch_size);
   add('Frames per video', e.max_samples); add('Training crops per video per epoch', e.frames_per_video ?? (e.epochs_per_stage ? 'all' : undefined));
   add('Augmentation', e.augment === undefined ? undefined : e.augment ? 'flip, rescale, blur, colour, JPEG' : 'none');
+  add('Self-blended images', e.sbi ? `${Math.round(e.sbi * 100)}% of sampled real crops` : e.protocol ? 'off' : undefined);
+  add('Face detector', e.detector === 'blazeface+yunet' ? 'BlazeFace, YuNet where it finds no face' : e.detector ? 'BlazeFace' : undefined);
   add('Sampler', 'balanced across datasets and classes, then videos');
   add('Model selection', 'best validation ROC-AUC');
   factHolder.append(dl); card.append(factHolder);

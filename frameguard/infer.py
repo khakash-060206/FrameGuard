@@ -12,7 +12,7 @@ import numpy as np
 import torch
 
 from . import UNCERTAIN_MARGIN
-from .media import FaceDetector, SceneCuts, normalise, read_image, video_frames
+from .media import YUNET_FILE, FaceDetector, SceneCuts, normalise, read_image, video_frames
 from .model import load_checkpoint
 from .temporal import SAMPLE_FPS, Tracker
 
@@ -20,7 +20,9 @@ from .temporal import SAMPLE_FPS, Tracker
 class Predictor:
     def __init__(self, checkpoint, detector_path, device="cpu"):
         self.model, self.metadata = load_checkpoint(checkpoint, device)
-        self.detector = FaceDetector(detector_path)
+        # Crop faces the way the training data was cropped: a YuNet-fallback model needs the YuNet file beside BlazeFace.
+        fallback = Path(detector_path).with_name(YUNET_FILE) if self.metadata.get("detector") == "blazeface+yunet" else None
+        self.detector = FaceDetector(detector_path, fallback)
         self.device = device
         self.tracker, self.cuts = Tracker(), SceneCuts()
 

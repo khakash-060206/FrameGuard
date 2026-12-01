@@ -37,6 +37,7 @@ def parser():
     prep.add_argument("--detector", required=True)
     prep.add_argument("--max-samples", type=int, default=256)
     prep.add_argument("--workers", type=int, default=1, help="Parallel face-preparation processes")
+    prep.add_argument("--fallback", dest="fallback_path", help="YuNet ONNX model, used on frames where BlazeFace finds no face")
     cache = commands.add_parser("cache-features")
     cache.add_argument("folder")
     cache.add_argument("checkpoint")
@@ -53,12 +54,21 @@ def parser():
     training.add_argument("--workers", type=int, default=0, help="DataLoader worker processes")
     training.add_argument("--amp", choices=["auto", "on", "off"], default="auto", help="float16 mixed precision (CUDA only)")
     training.add_argument("--augment", action="store_true", help="Spatial stage: flip/rescale/blur/colour/JPEG augmentation")
+    training.add_argument("--sbi", type=float, default=0.0, help="Spatial stage: probability a real crop becomes a self-blended fake")
     evaluation = commands.add_parser("evaluate")
     evaluation.add_argument("folder")
     evaluation.add_argument("checkpoint")
     evaluation.add_argument("output")
     evaluation.add_argument("--split", choices=["test", "external"], default="test")
     evaluation.add_argument("--batch-size", type=int, default=8)
+    robust = commands.add_parser("robustness", help="Re-score test videos after JPEG and downscale quality loss")
+    robust.add_argument("folder", help="Prepared face crops folder")
+    robust.add_argument("checkpoint")
+    robust.add_argument("output")
+    ablation = commands.add_parser("ablate-temporal", help="Compare window lengths and LSTM vs GRU on cached features")
+    ablation.add_argument("folder", help="Feature cache folder")
+    ablation.add_argument("checkpoint")
+    ablation.add_argument("output")
     inference = commands.add_parser("predict")
     inference.add_argument("source", help="Image/MP4 path, or camera index when --webcam is used")
     inference.add_argument("checkpoint")
@@ -67,7 +77,7 @@ def parser():
     inference.add_argument("--heatmaps")
     inference.add_argument("--webcam", action="store_true")
     inference.add_argument("--duration", type=float, default=30)
-    for command in (cache, training, evaluation, inference):
+    for command in (cache, training, evaluation, inference, robust, ablation):
         command.add_argument("--device", default="cpu", help="cpu or cuda; CUDA requires a matching PyTorch build")
     return root
 
@@ -107,6 +117,12 @@ def main():
             from .train import train
             arguments["amp"] = {"auto": None, "on": True, "off": False}[arguments["amp"]]
             train(**arguments)
+        elif command == "robustness":
+            from .evaluate import robustness
+            robustness(**arguments)
+        elif command == "ablate-temporal":
+            from .ablation import ablate_temporal
+            ablate_temporal(**arguments)
         elif command == "evaluate":
             from .evaluate import evaluate
             evaluate(**arguments)

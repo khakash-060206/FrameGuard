@@ -59,11 +59,40 @@ def augment(crop, rng=random):
     return np.ascontiguousarray(crop)
 
 
+def self_blend(crop, rng=random):
+    """Self-blended image (after Shiohara and Yamasaki, CVPR 2022): a real face blended onto a slightly altered copy of
+    itself, labelled manipulated. It carries the blending boundary that most face-swap methods leave, so the CNN learns
+    that cue instead of one method's fingerprint.
+
+    Landmark-free variant: crops store no facial landmarks, so the blend mask is a randomly sized, shifted, rotated and
+    blurred ellipse over the face, which fills the central ~70% of each crop (20% margin on every side of the box).
+    """
+    size = crop.shape[0]
+    source = crop.astype(np.float32)
+    source = source * rng.uniform(0.85, 1.15) + np.array([rng.uniform(-14, 14) for _ in range(3)], np.float32)  # colour
+    source = np.clip(source, 0, 255).astype(np.uint8)
+    if rng.random() < 0.5:
+        source = cv2.GaussianBlur(source, (0, 0), rng.uniform(0.6, 1.6))
+    else:
+        soft = cv2.GaussianBlur(source, (0, 0), 1.0)
+        source = cv2.addWeighted(source, 1.6, soft, -0.6, 0)  # sharpen
+    scale, shift = rng.uniform(0.95, 1.05), [rng.uniform(-0.03, 0.03) * size for _ in range(2)]
+    warp = cv2.getRotationMatrix2D((size / 2, size / 2), 0, scale); warp[:, 2] += shift
+    source = cv2.warpAffine(source, warp, (size, size), borderMode=cv2.BORDER_REFLECT)  # misalign the copy
+    mask = np.zeros((size, size), np.float32)
+    centre = (int(size * (0.5 + rng.uniform(-0.04, 0.04))), int(size * (0.52 + rng.uniform(-0.04, 0.04))))
+    axes = (int(size * rng.uniform(0.24, 0.34)), int(size * rng.uniform(0.30, 0.42)))
+    cv2.ellipse(mask, centre, axes, rng.uniform(-15, 15), 0, 360, 1.0, -1)
+    mask = cv2.GaussianBlur(mask, (0, 0), rng.uniform(3, 12)) * rng.choice((0.5, 0.75, 1.0, 1.0, 1.0))
+    blended = source.astype(np.float32) * mask[..., None] + crop.astype(np.float32) * (1 - mask[..., None])
+    return np.ascontiguousarray(np.clip(blended, 0, 255).astype(np.uint8))
+
+
 class Samples(Dataset):
-    def __init__(self, folder, split, temporal=False, augment=False):
-        if augment and temporal:
+    def __init__(self, folder, split, temporal=False, augment=False, sbi=0.0):
+        if (augment or sbi) and temporal:
             raise ValueError("Augmentation applies to spatial crops only; temporal training uses cached features")
-        self.folder, self.temporal, self.augment = Path(folder), temporal, augment
+        self.folder, self.temporal, self.augment, self.sbi = Path(folder), temporal, augment, sbi
         self.index = read_index(folder, "features" if temporal else "crops")
         self.videos = [row for row in self.index["videos"] if row["split"] == split]
         self.samples = []
@@ -97,9 +126,12 @@ class Samples(Dataset):
         if self.temporal:
             value = torch.from_numpy(self.cached_data[selected].copy()).float()
         else:
-            crop = self.cached_data[selected]
+            crop, label = self.cached_data[selected], self.videos[video]["label"]
+            if self.sbi and label == 0 and random.random() < self.sbi:
+                crop, label = self_blend(crop), 1  # a real face turned into a self-blended fake
             crop = augment(crop) if self.augment else crop.copy()
             value = normalise(crop[None])[0]
+            return value, torch.tensor(label, dtype=torch.float32), video
         return value, torch.tensor(self.videos[video]["label"], dtype=torch.float32), video
 
     def balanced_sampler(self, num_samples=None):
