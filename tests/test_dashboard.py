@@ -80,10 +80,11 @@ class DashboardTests(unittest.TestCase):
         runs = snapshot(self.root)['runs']
         self.assertEqual([r['name'] for r in runs], ['run1-old', 'current'])
         self.assertEqual((runs[0]['scored'], runs[0]['total']), (1, 2))
-        self.assertEqual(runs[0]['known']['predictions'], [[1, .8]])
+        self.assertEqual(runs[0]['known']['predictions'], [[1, .8, 'FF++|None']])
         self.assertTrue(runs[0]['unseen']['external'])
         self.assertEqual(runs[0]['histories'], {'spatial': [.7]})
         self.assertIsNone(runs[1]['unseen'])
+        self.assertEqual(runs[1]['groups']['All datasets']['roc_auc'], .9)
 
     def test_partial_json_is_reported_without_crashing(self):
         (self.root / 'runs/partial.json').write_text('{')

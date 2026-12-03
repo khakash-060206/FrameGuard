@@ -28,7 +28,8 @@ def run_history(root, read, current_reports, current_experiment, current_histori
         return {"group": group, "external": report.get("split") == "external",
                 "temporal": {k: metrics.get(k) for k in ("count", "roc_auc", "accuracy", "f1", "recall", "false_positive_rate")},
                 "spatial_auc": report["metrics"].get("spatial", {}).get(group, {}).get("roc_auc"),
-                "predictions": [[p["label"], p["score"]] for p in report["temporal_predictions"] if in_group(p, group)]}
+                "predictions": [[p["label"], p["score"], f'{p.get("dataset")}|{p.get("video_id")}']
+                                for p in report["temporal_predictions"] if in_group(p, group)]}
 
     runs = []
     archived = [p for p in sorted((root / "runs/archive").glob("run*")) if p.is_dir()]
@@ -59,6 +60,8 @@ def run_history(root, read, current_reports, current_experiment, current_histori
                      "total": len(test["temporal_predictions"]) + len(test.get("unassessed", [])),
                      "known": summarise(test, known),
                      "unseen": summarise(*unseen[0]) if unseen else None,
+                     "groups": {g: {k: m.get(k) for k in ("count", "roc_auc", "accuracy", "recall", "false_positive_rate")}
+                                for g, m in test["metrics"].get("temporal", {}).items()},
                      "histories": histories})
     return runs
 
@@ -147,12 +150,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             return self.send_json(200, snapshot())
         files = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"),
+                 "/intro-face.jpg": ("intro-face.jpg", "image/jpeg"),
                  "/style.css": ("style.css", "text/css"), "/app.js": ("app.js", "text/javascript"),
                  "/charts.js": ("charts.js", "text/javascript"), "/data.js": ("data.js", "text/javascript")}
         if path not in files:
             return self.send_json(404, {"error": "Not found"})
         filename, mime = files[path]
-        self.send_bytes(200, (ASSETS / filename).read_bytes(), mime + "; charset=utf-8")
+        self.send_bytes(200, (ASSETS / filename).read_bytes(), mime if mime.startswith("image/") else mime + "; charset=utf-8")
 
     def do_POST(self):
         if not self.allowed():

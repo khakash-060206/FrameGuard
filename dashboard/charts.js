@@ -48,18 +48,50 @@
     return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   }
 
+  // ROC-AUC with a weight per item (how often a resample drew it). Sorting once makes every resample one O(n) pass.
+  function weightedAuc(items) {
+    const order = items.map((_, i) => i).filter(i => valid(items[i])).sort((a, b) => items[a].score - items[b].score);
+    return weights => {
+      let pos = 0, neg = 0, negBelow = 0, sum = 0;
+      for (let i = 0; i < order.length;) {
+        let j = i, gp = 0, gn = 0;
+        for (; j < order.length && items[order[j]].score === items[order[i]].score; j++) {
+          if (items[order[j]].label === 1) gp += weights[order[j]]; else gn += weights[order[j]];
+        }
+        sum += gp * (negBelow + gn / 2); negBelow += gn; pos += gp; neg += gn; i = j;
+      }
+      return pos && neg ? sum / (pos * neg) : null;
+    };
+  }
+  function draw(next, weights) { weights.fill(0); for (let i = 0; i < weights.length; i++) weights[Math.floor(next() * weights.length)]++; return weights; }
+  const percentiles = v => [v[Math.floor(v.length * .025)], v[Math.min(v.length - 1, Math.ceil(v.length * .975) - 1)]];
+
   /** 95% percentile bootstrap interval for ROC-AUC, resampling videos with replacement. */
   function bootstrapAuc(predictions, resamples = 300, seed = 7) {
     const items = predictions.filter(valid);
     if (auc(items) === null) return null;
-    const next = random(seed), values = [];
+    const next = random(seed), score = weightedAuc(items), weights = new Float64Array(items.length), values = [];
     for (let r = 0; r < resamples; r++) {
-      const sample = Array.from({length: items.length}, () => items[Math.floor(next() * items.length)]);
-      const value = auc(sample);
+      const value = score(draw(next, weights));
       if (value !== null) values.push(value);
     }
     values.sort((a, b) => a - b);
-    return values.length ? [values[Math.floor(values.length * .025)], values[Math.min(values.length - 1, Math.ceil(values.length * .975) - 1)]] : null;
+    return values.length ? percentiles(values) : null;
+  }
+
+  /** Paired bootstrap of the ROC-AUC change on videos both models scored; each pair is [before, after]. */
+  function pairedAucDelta(pairs, resamples = 2000, seed = 11) {
+    const first = pairs.map(p => p[0]), second = pairs.map(p => p[1]);
+    const before = auc(first), after = auc(second);
+    if (before === null || after === null) return null;
+    const next = random(seed), a = weightedAuc(first), b = weightedAuc(second), weights = new Float64Array(pairs.length), diffs = [];
+    for (let r = 0; r < resamples; r++) {
+      draw(next, weights);
+      const x = a(weights), y = b(weights);
+      if (x !== null && y !== null) diffs.push(y - x);
+    }
+    diffs.sort((x, y) => x - y);
+    return {count: pairs.length, before, after, delta: after - before, ci: percentiles(diffs)};
   }
 
   function confusion(predictions, threshold) {
@@ -213,7 +245,7 @@
     if (!drawn.length) { f.svg.append(node('text', {x: f.m.l + f.pw / 2, y: f.m.t + f.ph / 2, 'text-anchor': 'middle', class: 'empty-text'}, empty)); return f.svg; }
     for (const se of drawn) {
       const g = node('g', {class: se.key});
-      if (se.points.length > 1) g.append(node('polyline', {points: se.points.map(p => `${s.sx(p[0]).toFixed(1)},${s.sy(p[1]).toFixed(1)}`).join(' '), class: 'series'}));
+      if (se.points.length > 1) g.append(node('polyline', {points: se.points.map(p => `${s.sx(p[0]).toFixed(1)},${s.sy(p[1]).toFixed(1)}`).join(' '), class: 'series', pathLength: 1}));
       if (se.markers || se.points.length === 1) se.points.forEach(p => g.append(node('circle', {cx: s.sx(p[0]), cy: s.sy(p[1]), r: 4, class: 'marker'})));
       f.svg.append(g);
     }
@@ -304,7 +336,7 @@
     return new XMLSerializer().serializeToString(clone);
   }
 
-  const api = {curves, histogram, auc, bootstrapAuc, confusion, rates, calibration, sweep, mcnemar, lineChart, binChart, snapshot, fmt};
+  const api = {curves, histogram, auc, bootstrapAuc, pairedAucDelta, confusion, rates, calibration, sweep, mcnemar, lineChart, binChart, snapshot, fmt};
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.FGCharts = api;
 })(typeof window !== 'undefined' ? window : globalThis);

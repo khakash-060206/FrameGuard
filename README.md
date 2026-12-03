@@ -325,11 +325,11 @@ CNN + LSTM shown; the CNN-only baseline scores AUC 0.990 / F1 0.965 overall, and
 
 | Test group | Videos both runs scored | Run 2 ROC-AUC | Run 3 ROC-AUC | Difference (95% interval) |
 |---|---|---|---|---|
-| All datasets | 1,321 | 0.989 | 0.990 | +0.001 (−0.005 to +0.006) |
-| FaceForensics++ (4 trained methods) | 649 | 0.985 | 0.987 | +0.002 (−0.005 to +0.010) |
-| Celeb-DF v2 | 403 | 0.988 | 0.988 | +0.000 (−0.010 to +0.010) |
-| DFDC | 269 | 0.995 | 0.994 | −0.001 (−0.005 to +0.005) |
-| **FF++ FaceShifter (unseen method)** | 260 | 0.641 | **0.723** | **+0.082 (+0.046 to +0.131)** |
+| All datasets | 1,321 | 0.989 | 0.990 | +0.001 (−0.004 to +0.006) |
+| FaceForensics++ (4 trained methods) | 649 | 0.985 | 0.987 | +0.002 (−0.006 to +0.011) |
+| Celeb-DF v2 | 403 | 0.988 | 0.988 | +0.000 (−0.011 to +0.010) |
+| DFDC | 269 | 0.995 | 0.994 | −0.001 (−0.007 to +0.004) |
+| **FF++ FaceShifter (unseen method)** | 260 | 0.641 | **0.723** | **+0.082 (+0.033 to +0.132)** |
 
 - **Self-blended images helped on the unseen method and cost nothing elsewhere.** On the same 260 FaceShifter videos, ROC-AUC rose by 0.082, and the interval excludes zero. The other groups did not change beyond noise.
 - **FaceShifter is still mostly missed at the chosen threshold.** Recall rose from 22% to 34%. Ranking improved more than the threshold-based numbers did.

@@ -8,6 +8,20 @@
   <script src="data.js" defer></script><script src="charts.js" defer></script><script src="app.js" defer></script>
 </head>
 <body>
+  <div id="intro" class="intro">
+    <div class="intro-stage" aria-hidden="true">
+      <p class="intro-title">FrameGuard</p>
+      <p class="intro-caption">Deepfake detector: experiment record</p>
+      <div class="intro-card">
+        <span class="intro-spin">
+          <img class="intro-face" src="intro-face.jpg" alt="" width="332" height="480">
+          <img class="intro-face intro-back" src="intro-face.jpg" alt="" width="332" height="480">
+        </span>
+        <span class="intro-scan"></span>
+      </div>
+    </div>
+    <button id="intro-skip" class="intro-skip" type="button">Skip intro</button>
+  </div>
   <a class="skip" href="#main">Skip to content</a>
   <header class="masthead">
     <div class="masthead-inner">
@@ -59,6 +73,14 @@
 
       <div class="section">
         <div class="section-head">
+          <h2 id="why-title">Why the latest run is the best model</h2>
+          <p>Some of its headline numbers are lower than Run 1's because its test is far harder. These comparisons put the runs on equal terms.</p>
+        </div>
+        <div class="sheet"><ol id="why-list" class="evidence"></ol><p id="why-caveat" class="caveat"></p></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
           <h2>Fakes like the ones it trained on</h2>
           <p>CNN + LSTM ROC-AUC on each run's own held-out test videos. The bar around each blue dot is a 95% bootstrap interval.</p>
         </div>
@@ -106,14 +128,28 @@
           <div class="section-head"><h2>All metrics</h2><p>Both models on the same videos and windows.</p></div>
           <div id="metric-table" class="table-wrap"></div>
         </div>
-        <div class="sheet">
-          <div class="section-head"><h2>Confusion matrix</h2><span id="threshold" class="tag"></span></div>
-          <div id="confusion"></div>
-          <p class="note">Rows are the true class, columns the prediction, at the threshold chosen on validation data.</p>
+        <div class="stack">
+          <div class="sheet">
+            <div class="section-head"><h2>Confusion matrix</h2><span id="threshold" class="tag"></span></div>
+            <div id="confusion"></div>
+            <p class="note">Rows are the true class, columns the prediction, at the threshold chosen on validation data.</p>
+          </div>
+          <div class="sheet">
+            <div class="section-head"><h2>Does the LSTM help?</h2><p>Paired per video, same group.</p></div>
+            <div id="pair"></div>
+            <p id="pair-verdict" class="pair-verdict"></p>
+          </div>
         </div>
       </div>
 
-      <div class="section grid-2">
+      <div class="section sheet">
+        <div class="section-head"><h2>Every test group</h2><p>Same model and threshold across all groups. Unseen methods were never used in training.</p></div>
+        <div id="group-table" class="table-wrap"></div>
+      </div>
+
+      <h2 class="band-title">Ranking and threshold</h2>
+
+      <div class="grid-2">
         <div class="sheet chart-sheet">
           <div class="chart-head"><div><h2>ROC curve</h2><p>True-positive rate against false-positive rate. The dashed line is chance.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="roc-chart" type="button">SVG</button></div></div>
           <div id="roc-chart" class="chart"></div>
@@ -130,22 +166,13 @@
           <div class="chart-head"><div><h2>Score separation</h2><p>How real and manipulated videos are scored, with the threshold and uncertain band.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="dist-chart" type="button">SVG</button></div></div>
           <div id="dist-chart" class="chart"></div>
         </div>
+      </div>
+
+      <h2 class="band-title">Reliability</h2>
+      <div class="grid-2">
         <div class="sheet chart-sheet">
           <div class="chart-head"><div><h2>Calibration</h2><p id="calib-note">Share of videos that are manipulated, per score bin. On the diagonal, a score of 0.8 would mean 80% are fake.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="calib-chart" type="button">SVG</button></div></div>
           <div id="calib-chart" class="chart"></div>
-        </div>
-        <div class="sheet">
-          <div class="section-head"><h2>Does the LSTM help?</h2><p>Paired per video, same group.</p></div>
-          <div id="pair"></div>
-          <p id="pair-verdict" class="pair-verdict"></p>
-        </div>
-      </div>
-
-      <div class="section grid-2">
-        <div class="sheet">
-          <div class="section-head"><h2>Single images</h2><p>Each face crop scored on its own by the CNN, as an uploaded photo would be.</p></div>
-          <div id="image-tiles" class="tiles compact"></div>
-          <p id="image-note" class="note"></p>
         </div>
         <div class="sheet chart-sheet">
           <div class="chart-head"><div><h2>Robustness to quality loss</h2><p id="robust-note">ROC-AUC after re-compressing or shrinking the test faces.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="robust-chart" type="button">SVG</button></div></div>
@@ -154,11 +181,14 @@
       </div>
 
       <div class="section sheet">
-        <div class="section-head"><h2>Every test group</h2><p>Same model and threshold across all groups. Unseen methods were never used in training.</p></div>
-        <div id="group-table" class="table-wrap"></div>
+        <div class="section-head"><h2>Single images</h2><p>Each face crop scored on its own by the CNN, as an uploaded photo would be.</p></div>
+        <div id="image-tiles" class="tiles"></div>
+        <p id="image-note" class="note"></p>
       </div>
 
-      <div class="section sheet">
+      <h2 class="band-title">Individual videos</h2>
+
+      <div class="sheet">
         <div class="section-head"><h2>Most confident mistakes</h2><p>The six missed fakes and six false alarms with the most extreme scores.</p></div>
         <div id="errors-table" class="table-wrap"></div>
       </div>

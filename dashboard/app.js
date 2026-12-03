@@ -172,6 +172,48 @@ const testName = t => t.external ? `${t.group} (dataset never trained on)` : t.g
 const testShort = t => t.external ? `${t.group} (dataset)` : t.group.replace('FF++ ', '').replace(' (unseen method)', ' (method)');
 function runCi(label, t) { return memo(`progress:${label}:${t.group}`, () => C.bootstrapAuc(t.predictions.map(([l, s]) => ({label: l, score: s})))); }
 
+// Like-for-like evidence that the newest run is the best one, each item skipped when its data is missing.
+function whyLatest(runs, labels) {
+  const list = $('why-list'), first = runs[0], last = runs.at(-1), L0 = labels[0], LN = labels.at(-1);
+  list.replaceChildren(); $('why-caveat').textContent = '';
+  $('why-title').textContent = `Why ${LN} is the best model`;
+  if (runs.length < 2) { list.append(el('li', 'Appears once there are two runs to compare.', 'empty')); return; }
+  const item = (claim, before, after, unit, text) => {
+    const li = el('li'), body = el('div', undefined, 'ev-text'), fig = el('div', undefined, 'ev-figure');
+    body.append(el('h3', claim), el('p', text));
+    fig.append(el('span', before, 'ev-before'), el('span', '→', 'ev-arrow'), el('strong', after), el('small', unit));
+    li.append(body, fig); list.append(li);
+  };
+  const g = last.groups || {}, methods = Object.keys(g).filter(k => k.startsWith('FF++ ') && !k.includes('unseen'));
+  const datasets = Object.keys(g).filter(k => !k.startsWith('FF++ ') && k !== 'All datasets');
+  const hardest = methods.reduce((h, k) => !h || g[k].recall < g[h].recall ? k : h, null);
+  const ffOnly = !first.experiment?.protocol;  // Run 1 protocol: FF++ real videos and Deepfakes fakes only
+
+  if (first.known.group !== last.known.group) item('It sits a much harder test',
+    num(first.known.temporal.count), num(last.known.temporal.count), 'test videos',
+    `${L0} was tested on one dataset and one manipulation method. ${LN} is tested on ${datasets.length} datasets and ${methods.length} methods${hardest ? `, including ${hardest.replace('FF++ ', '')}, the hardest (${pct(g[hardest].recall, 0)} of its fakes caught)` : ''}. Its accuracy of ${pct(last.known.temporal.accuracy)} against ${pct(first.known.temporal.accuracy)} comes from that harder test; the comparisons below put the two runs on equal terms.`);
+  if (ffOnly && g['FF++ Deepfakes']) item(`On ${L0}'s own kind of test, it catches more fakes`,
+    pct(first.known.temporal.recall), pct(g['FF++ Deepfakes'].recall), 'Deepfakes fakes caught',
+    `Real FF++ videos against Deepfakes fakes was the only test ${L0} knew. ${LN} catches ${pct(g['FF++ Deepfakes'].recall)} of those fakes against ${pct(first.known.temporal.recall)}, with ROC-AUC ${dec(g['FF++ Deepfakes'].roc_auc)} against ${dec(first.known.temporal.roc_auc)}. The test videos differ, because the split changed when datasets were added.`);
+  if (first.unseen?.external && g[first.unseen.group]) item(`${L0} fails on a dataset it never saw`,
+    pct(first.unseen.temporal.recall, 0), pct(g[first.unseen.group].recall, 0), `${first.unseen.group} fakes caught`,
+    `${L0} caught ${pct(first.unseen.temporal.recall, 0)} of ${first.unseen.group} fakes (ROC-AUC ${dec(first.unseen.temporal.roc_auc)}). ${LN} trained on other ${first.unseen.group} videos and identities and catches ${pct(g[first.unseen.group].recall, 0)} (${dec(g[first.unseen.group].roc_auc)}). A detector that knows one dataset misses the next one.`);
+  const prev = last.unseen && [...runs.slice(0, -1)].reverse().find(r => r.unseen?.group === last.unseen.group);
+  if (prev) {
+    const pairs = (a, b) => { const m = new Map(a.predictions.map(p => [p[2], p])); return b.predictions.filter(p => m.has(p[2])).map(p => [m.get(p[2]), p]).map(([x, y]) => [{label: x[0], score: x[1]}, {label: y[0], score: y[1]}]); };
+    const pl = labels[runs.indexOf(prev)];
+    const u = memo(`paired:${pl}:${LN}:unseen`, () => C.pairedAucDelta(pairs(prev.unseen, last.unseen)));
+    const k = prev.known.group === last.known.group ? memo(`paired:${pl}:${LN}:known`, () => C.pairedAucDelta(pairs(prev.known, last.known))) : null;
+    const ci = r => `${signed(r.ci[0])} to ${signed(r.ci[1])}`;
+    if (u) item('Better on a method it never trained on, on the same videos', dec(u.before), dec(u.after), `${last.unseen.group.replace(' (unseen method)', '')} ROC-AUC`,
+      `On the ${num(u.count)} videos both ${pl} and ${LN} scored, ROC-AUC changed by ${signed(u.delta)} (95% interval ${ci(u)})${u.ci[0] > 0 ? ', so the gain is not chance' : ''}.${k ? ` On the ${num(k.count)} videos of trained methods both scored, the change is ${signed(k.delta)} (${ci(k)}): no loss where it was already strong.` : ''}`);
+  }
+  item('It gives an answer more often', pct(first.scored / first.total, 0), pct(last.scored / last.total, 0), 'test videos scored',
+    `${LN} scores ${num(last.scored)} of ${num(last.total)} test videos across all its datasets; ${L0} scored ${num(first.scored)} of ${num(first.total)} from one.${last.experiment?.detector === 'blazeface+yunet' ? ' A second face detector now finds the small and distant faces the first one missed.' : ''}`);
+  const ff = g['FaceForensics++'];
+  $('why-caveat').textContent = `Where ${LN} is weaker: ${ff && ffOnly ? `it flags ${pct(ff.false_positive_rate)} of real FF++ videos against ${pct(first.known.temporal.false_positive_rate)} for ${L0}, because one threshold now serves three datasets, and ` : ''}${last.unseen ? `it still misses ${pct(1 - last.unseen.temporal.recall, 0)} of ${last.unseen.group.replace(' (unseen method)', '')} fakes at its threshold.` : ''}`;
+}
+
 function progress() {
   const runs = state.runs || [], labels = runLabels(runs);
   ['progress-known', 'progress-key', 'progress-unseen'].forEach(id => $(id).replaceChildren());
@@ -182,6 +224,7 @@ function progress() {
     return;
   }
   const last = runs.at(-1), lastLabel = labels.at(-1);
+  whyLatest(runs, labels);
   const sameTest = last.unseen ? runs.findIndex(r => r.unseen?.group === last.unseen.group) : -1;
   const first = sameTest >= 0 && sameTest < runs.length - 1 ? sameTest : null;
   $('progress-title').textContent = first !== null
@@ -203,7 +246,7 @@ function progress() {
     ? `Each run's test of fakes made in a way that was kept out of its training. The test changed: ${groups.map(g => runs.filter(r => r.unseen?.group === g).map(r => labels[runs.indexOf(r)]).join(' and ') + ' used ' + g.replace(' (unseen method)', '')).join('; ')}. Compare rows that share a test.`
     : 'Each run’s test of fakes made in a way that was kept out of its training.';
 
-  table('progress-table', ['Run', 'What changed', 'Test videos scored', 'ROC-AUC', 'Accuracy', 'F1', 'Fakes caught', 'Real flagged', 'Never-seen test', 'Its ROC-AUC', 'Its fakes caught'],
+  table('progress-table', ['Run', 'What changed', 'Videos scored', 'ROC-AUC', 'Accuracy', 'F1', 'Fakes caught', 'Real flagged', 'Never-seen test', 'Its ROC-AUC', 'Its fakes caught'],
     runs.map((r, i) => { const k = r.known.temporal, u = r.unseen?.temporal;
       return [labels[i], runChanges(r.experiment || {}, i ? runs[i - 1].experiment || {} : null), `${num(r.scored)} of ${num(r.total)} (${pct(r.scored / r.total, 0)})`,
         dec(k.roc_auc), pct(k.accuracy), dec(k.f1), pct(k.recall), pct(k.false_positive_rate), r.unseen ? testShort(r.unseen) : '–', dec(u?.roc_auc), pct(u?.recall)]; }),
@@ -581,6 +624,14 @@ document.querySelectorAll('[data-save-chart]').forEach(button => button.addEvent
   if (svg) download(`frameguard-${button.dataset.saveChart}.svg`, C.snapshot(svg), 'image/svg+xml');
 }));
 window.addEventListener('hashchange', route);
+// Intro: CSS plays and hides it on its own; this removes it afterwards and lets a click or key skip it.
+const intro = $('intro');
+if (intro) {
+  const skip = () => intro.classList.add('skipped');
+  intro.addEventListener('animationend', event => { if (event.target === intro) intro.remove(); });
+  intro.addEventListener('click', skip);
+  document.addEventListener('keydown', event => { if (intro.isConnected && ['Escape', 'Enter', ' '].includes(event.key)) { event.preventDefault(); skip(); } });
+}
 stateText = JSON.stringify(state);
 route(); render(); refresh();
 if (location.protocol !== 'file:') setInterval(refresh, 15000);
