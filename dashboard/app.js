@@ -382,7 +382,7 @@ function showVerdict(v, maxFrames) {
     scale.append(cut, pin, ends); box.append(scale);
   }
   const notes = [];
-  if (v.label === 'uncertain') notes.push('On held-out test videos, scores in the shaded range were right only about 60% of the time, so no call is made.');
+  if (v.label === 'uncertain') notes.push('On held-out test videos, scores in the shaded range were right only about 70% of the time, so no call is made.');
   if (v.max_faces > 1) notes.push('More than one face appeared; the model was tested on single-face videos only.');
   if (v.mode === 'temporal' && maxFrames) notes.push(`Only the first ${maxFrames} sampled frames (~${Math.round(maxFrames / 8)} s) are scored, as in testing.`);
   if (v.label !== 'unable_to_assess') notes.push('Reliable on deepfakes like those in the training datasets; fakes from other tools are often missed, so "no manipulation detected" is not proof a file is real.');

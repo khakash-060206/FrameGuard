@@ -58,7 +58,7 @@ Training runs in two stages, so the temporal model can be compared fairly agains
 
 ## Data
 
-The current model (Run 2) is trained on a pooled dataset. Each dataset is split 70/15/15 by connected groups (seed 42), balanced per class:
+The current model (Run 3) is trained on a pooled dataset, with the same split as Run 2. Each dataset is split 70/15/15 by connected groups (seed 42), balanced per class:
 
 | Dataset | Grouped by | Train (real / fake) | Validation | Test |
 |---|---|---:|---:|---:|
@@ -68,9 +68,9 @@ The current model (Run 2) is trained on a pooled dataset. Each dataset is split 
 | DFDC parts 00–09: 2,512 real, each with one of its fakes | Original video | 1,758 / 1,758 | 377 / 377 | 377 / 377 |
 
 - **No leakage across splits:** an original video and all of its fakes, and every video of a Celeb-DF identity, land in the same split. DFDC publishes no actor IDs, so the same actor can still appear in two different DFDC originals.
-- **Face preparation:** 64 frames per video at 8 fps. 10,971 of 13,564 videos accepted. The rest had more than one face, no usable face (often small or distant faces in DFDC), or no continuous 16-frame window. Multi-face videos are excluded because a video-level label cannot say which face was manipulated.
+- **Face preparation:** 64 frames per video at 8 fps. 11,718 of 13,564 videos accepted in Run 3 (10,971 in Run 2, before the YuNet fallback). The rest had more than one face, no usable face (often small or distant faces in DFDC), or no continuous 16-frame window. Multi-face videos are excluded because a video-level label cannot say which face was manipulated.
 - **Excluded:** FF++ DeepFakeDetection, because its real videos are not in the dataset.
-- Crops are stored as memory-mapped `.npy` arrays, so the training loader can read random frames without decompressing whole videos.
+- Crops are stored as memory-mapped `.npy` arrays, so the training loader can read random frames without decompressing whole videos. The four-part Kaggle run stores them as lossless WebP in one `crops.bin` per part instead.
 - **Run 1** (archived) used FF++ real + Deepfakes only (2,000 videos, 256 frames each), with Celeb-DF's 518-video test list kept as an unseen dataset.
 
 Datasets are **not** included in this repository. Obtain FaceForensics++, Celeb-DF v2 and DFDC under their own terms; see [Add the datasets](#2-add-the-datasets) for the expected ZIP layout.
@@ -108,7 +108,7 @@ The dashboard needs only the Python standard library, works in light and dark th
 
 Every chart has a table view and an SVG download, and the whole state exports as JSON. When no results exist, the charts stay empty; it never shows placeholder metrics.
 
-**Analyse media** unlocks once trained weights exist. Upload a JPG, PNG or MP4 and it returns a verdict scored exactly like the evaluation: the mean of every LSTM window score over the same number of sampled frames the model was evaluated with (64 frames, about 8 s, for the current model), compared with the validation-selected threshold. It also shows per-face scores and a timeline of window scores against the threshold. Scores within ±1.5 log-odds of the threshold get an **Uncertain** verdict instead of a forced call. On the Run 2 test set that flags 6.3% of videos, which were right only 59.5% of the time; accuracy on the remaining videos rises from 94.7% to 97.1%. On held-out videos, the dashboard's scores match the evaluation report's scores exactly.
+**Analyse media** unlocks once trained weights exist. Upload a JPG, PNG or MP4 and it returns a verdict scored exactly like the evaluation: the mean of every LSTM window score over the same number of sampled frames the model was evaluated with (64 frames, about 8 s, for the current model), compared with the validation-selected threshold. It also shows per-face scores and a timeline of window scores against the threshold. Scores within ±1.5 log-odds of the threshold get an **Uncertain** verdict instead of a forced call. On the Run 3 test set that flags 6.5% of videos, which were right only 71.0% of the time; accuracy on the remaining videos rises from 96.2% to 97.9%. On held-out videos, the dashboard's scores match the evaluation report's scores exactly.
 
 ## Run it
 
@@ -116,7 +116,7 @@ There are two ways to train from scratch:
 
 | | Where | Rough time | You need |
 |---|---|---|---|
-| **A. Kaggle, mixed datasets (recommended)** | Free Kaggle GPU (T4) | ~3.7 h as one T4 run (Run 2); the four-part version is not timed yet | A phone-verified Kaggle account |
+| **A. Kaggle, mixed datasets (recommended)** | Free Kaggle GPU (T4) | Three CPU preparation parts, then 5 h 53 min of T4 training and evaluation (Run 3) | A phone-verified Kaggle account |
 | **B. Local, original FF++ Deepfakes protocol** | Your Windows PC | ~4–7 h on an NVIDIA GPU, 2–3 days on a laptop CPU | ~80 GB free disk, the dataset ZIPs |
 
 ### A. Train on Kaggle (mixed datasets)
@@ -283,19 +283,63 @@ tests/           unit tests (Python + Node)
 | Face detection, tracking, cropping | ✅ Done (280,374 crops) |
 | Code, CLI, dashboard, tests | ✅ Done (50/50 tests passing) |
 | Run 1: FF++ Deepfakes only, Celeb-DF as unseen dataset | ✅ Done (archived) |
-| Run 2: mixed datasets (FF++ 4 methods + Celeb-DF + DFDC, augmentation, unseen FaceShifter test) | ✅ Done (**current model**) |
-| Run 3: Run 2 + self-blended images + YuNet fallback, with single-image, robustness and temporal-ablation results | ⏳ **No results yet.** Two Kaggle runs failed before training; a four-part version is ready to run |
+| Run 2: mixed datasets (FF++ 4 methods + Celeb-DF + DFDC, augmentation, unseen FaceShifter test) | ✅ Done (archived) |
+| Run 3: Run 2 + self-blended images + YuNet fallback, with single-image, robustness and temporal-ablation results | ✅ Done (**current model**), third attempt |
 | Comparison with other architectures (MesoNet, ResNet-50, EfficientNet-B4), calibration | 🔜 Planned |
 
-**Run 3 so far:**
+**How Run 3 got there:**
 
 - **Attempt 1 (1 December 2026)** stopped after 4 h 1 min with `tar: … Cannot open: Read-only file system` and no output.
 - **Attempt 2 (2 December 2026)** failed in face preparation. At about video 12,025 of 13,564, three hours in, `/tmp` turned read-only. Every later video was counted as rejected, and the run stopped when it could not write its index. Why Kaggle's disk turned read-only is not known.
 - **Changes since then:** preparation runs in three parts, crops go to `/kaggle/working` in a lossless format, and a failed write now stops the run. JPEG storage was ruled out: on 73 sample crops, quality 95 shifted the Run 2 CNN's score by a median of about 0.6 log-odds.
+- **Attempt 3 (3 December 2026)** completed as four Kaggle notebooks: three preparation parts, then training and evaluation on a T4 from 12:24 to 18:17 UTC.
 
 **Run 3 success criteria, fixed before running it:** FaceShifter (unseen method) ROC-AUC above Run 2's 0.641, with the 95% interval's lower bound above 0.641, while the all-datasets ROC-AUC stays at 0.979 or above; and more than Run 2's 69.6% of test videos scored. Run 2 and Run 3 are also compared on the test videos both runs scored. The ablation picks its window length and cell type on validation data only.
 
-### Results: Run 2, mixed datasets (current model)
+### Results: Run 3, self-blended images + YuNet fallback (current model)
+
+All three success criteria are met. Intervals are 95% bootstrap intervals over videos (300 resamples, as the dashboard computes them).
+
+| Criterion | Run 2 | Run 3 | Met |
+|---|---|---|---|
+| FaceShifter (unseen method) ROC-AUC, CNN + LSTM | 0.641 | **0.721** (0.667 to 0.784) | ✅ lower bound above 0.641 |
+| All-datasets ROC-AUC, CNN + LSTM | 0.989 | **0.990** (0.985 to 0.994) | ✅ at least 0.979 |
+| Test videos scored | 1,457 of 2,093 (69.6%) | **1,781 of 2,093 (85.1%)** | ✅ |
+
+- **Data:** same split and settings as Run 2, plus `--sbi 0.3` and `--detector blazeface+yunet`. 11,718 of 13,564 videos passed face preparation (Run 2: 10,971).
+- **Checkpoints:** best validation AUC at spatial epoch 5 (0.991) and LSTM epoch 1 (0.992). The CNN was still improving at its last epoch.
+- **Time on the T4:** spatial training 3 h 0 min (Run 2: about 38 min), feature caching 2 h 5 min, LSTM training 9 min, robustness 30 min, ablation 8 min. Reading WebP crops from the attached part outputs is the likely cause of the slower spatial stage; this was not measured.
+
+| Test group | Videos | ROC-AUC | Accuracy | F1 | Precision | Recall | False-positive rate |
+|---|---|---|---|---|---|---|---|
+| **All datasets** | 1,650 | **0.990** | **96.2%** | **0.971** | 0.977 | 0.965 | 0.046 |
+| FaceForensics++ (4 trained methods) | 654 | 0.987 | 95.4% | 0.971 | 0.975 | 0.967 | 0.099 |
+| Celeb-DF v2 | 408 | 0.988 | 96.3% | 0.974 | 0.972 | 0.975 | 0.065 |
+| DFDC | 588 | 0.992 | 96.9% | 0.969 | 0.986 | 0.952 | 0.014 |
+| FF++ Deepfakes / Face2Face / FaceSwap / NeuralTextures | ~262 each | 0.994 / 0.991 / 0.990 / 0.972 | | | | 0.99 / 0.99 / 0.98 / 0.91 | 0.099 |
+| **FF++ FaceShifter (unseen method)** | 262 | **0.721** | 62.2% | 0.476 | 0.776 | 0.344 | 0.099 |
+
+CNN + LSTM shown; the CNN-only baseline scores AUC 0.990 / F1 0.965 overall, and 0.717 on FaceShifter.
+
+**Run 2 vs Run 3 on the same test videos** (CNN + LSTM; paired bootstrap, 2,000 resamples; `node scripts/compare_runs.cjs <run 2 report> <run 3 report>`):
+
+| Test group | Videos both runs scored | Run 2 ROC-AUC | Run 3 ROC-AUC | Difference (95% interval) |
+|---|---|---|---|---|
+| All datasets | 1,321 | 0.989 | 0.990 | +0.001 (−0.005 to +0.006) |
+| FaceForensics++ (4 trained methods) | 649 | 0.985 | 0.987 | +0.002 (−0.005 to +0.010) |
+| Celeb-DF v2 | 403 | 0.988 | 0.988 | +0.000 (−0.010 to +0.010) |
+| DFDC | 269 | 0.995 | 0.994 | −0.001 (−0.005 to +0.005) |
+| **FF++ FaceShifter (unseen method)** | 260 | 0.641 | **0.723** | **+0.082 (+0.046 to +0.131)** |
+
+- **Self-blended images helped on the unseen method and cost nothing elsewhere.** On the same 260 FaceShifter videos, ROC-AUC rose by 0.082, and the interval excludes zero. The other groups did not change beyond noise.
+- **FaceShifter is still mostly missed at the chosen threshold.** Recall rose from 22% to 34%. Ranking improved more than the threshold-based numbers did.
+- **YuNet fallback raised coverage from 69.6% to 85.1%.** Unscored DFDC videos fell from 479 to 166. Of the 312 videos still unscored, 287 have more than one usable face and 25 have no continuous 16-frame window.
+- **Real FF++ videos are flagged slightly more often** (false-positive rate 9.2% to 9.9%: 13 of 131 real FF++ test videos, against 12 of 130 in Run 2).
+- **Single images:** scored per face crop, ROC-AUC is 0.975 (0.970 to 0.979, resampling whole videos) on 107,058 crops, and 0.693 on FaceShifter. A single frame is weaker evidence than a video.
+- **Robustness** (CNN + LSTM, 32 frames per video, 1,621 test videos, crops degraded before scoring): ROC-AUC 0.989 on the originals; JPEG quality 75 / 50 / 30 / 15 gives 0.983 / 0.977 / 0.970 / 0.930; downscaling to 1/2, 1/3 and 1/4 gives 0.980 / 0.954 / 0.935.
+- **Temporal ablation** (3 seeds each, 5 epochs, on cached features): every LSTM and GRU variant with 8-, 16- or 32-frame windows reached a validation ROC-AUC of 0.991 to 0.993. Validation picked a GRU with 8-frame windows; the deployed model stays the LSTM with 16-frame windows, which is within 0.001 on validation. The window length and cell type barely matter here.
+
+### Results: Run 2, mixed datasets (archived)
 
 Kaggle Tesla T4, about 3 h 40 min end to end (face preparation took 2 h 22 min).
 - **Data:** 13,564 videos pooled (FF++ 5,150, Celeb-DF 3,390, DFDC 5,024); 10,971 passed face preparation.
