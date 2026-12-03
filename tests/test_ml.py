@@ -249,6 +249,81 @@ class MLTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             use_amp("cpu", True)
 
+    def fake_preparation(self, root):
+        """Seven one-face 'videos' (the third has none) with a stand-in detector; returns the manifest path."""
+        import csv
+        from unittest import mock
+        import numpy as np
+        from frameguard.manifest import FIELDS
+        with open(root / "manifest.csv", "w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, FIELDS)
+            writer.writeheader()
+            for i in range(7):
+                (root / f"{i}.mp4").write_bytes(b"x")
+                writer.writerow(dict(path=f"{i}.mp4", dataset="synthetic-test-fixture", video_id=str(i), source_ids=str(i),
+                                     identity_ids="", label=i % 2, split="train"))
+
+        def frames(path, max_samples):
+            rng = np.random.default_rng(int(Path(path).stem))
+            for i in range(16 + int(Path(path).stem)):
+                yield i / 8 + 1e-9, np.full((240, 240, 3), int(Path(path).stem) * 10, np.uint8) if Path(path).stem == "2"                     else rng.integers(0, 256, (240, 240, 3), dtype=np.uint8)
+        detector = mock.Mock()
+        detector.detect.side_effect = lambda frame: [] if (frame == 20).all() else [((5, 5, 229, 229), frame[5:229, 5:229].copy())]
+        for patch in (mock.patch("frameguard.prepare.video_frames", frames),
+                      mock.patch("frameguard.prepare.FaceDetector", lambda *_: detector)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return root / "manifest.csv"
+
+    def test_joined_shards_equal_an_unsplit_preparation(self):
+        import json
+        import numpy as np
+        from frameguard.data import Samples, load_crops, read_index
+        from frameguard.prepare import join_shards, prepare
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = self.fake_preparation(root)
+            prepare(manifest, root / "whole", "detector", 64)
+            for i in range(3):
+                prepare(manifest, root / f"part{i}", "detector", 64, shard=(i, 3))
+            join_shards([root / f"part{i}" for i in (2, 0, 1)], root / "joined")
+            whole, joined = read_index(root / "whole"), read_index(root / "joined")
+            self.assertEqual([r["video_id"] for r in joined["videos"]], ["0", "1", "3", "4", "5", "6"])
+            self.assertEqual([r["video_id"] for r in joined["rejected"]], ["2"])
+            for a, b in zip(whole["videos"], joined["videos"]):
+                self.assertEqual({k: v for k, v in a.items() if k != "crops_file"}, {k: v for k, v in b.items() if k != "pack"})
+                raw, packed = load_crops(root / "whole", a), load_crops(root / "joined", b)
+                self.assertEqual(len(raw), len(packed))
+                np.testing.assert_array_equal(raw[:], packed[:])
+                np.testing.assert_array_equal(raw[5:9], packed[5:9])
+                np.testing.assert_array_equal(raw[:100], packed[:100])
+                np.testing.assert_array_equal(raw[-1], packed[-1])
+                with np.load(root / "whole" / a["file"]) as x, np.load(root / "joined" / b["file"]) as y:
+                    np.testing.assert_array_equal(x["timestamps"], y["timestamps"])
+                    np.testing.assert_array_equal(x["tracks"], y["tracks"])
+            raw, packed = Samples(root / "whole", "train"), Samples(root / "joined", "train")
+            self.assertEqual(len(raw), len(packed))
+            for i in (0, 20, len(raw) - 1):
+                self.assertTrue((raw[i][0] == packed[i][0]).all())
+            del raw, packed  # Windows cannot delete a memory-mapped file
+
+            with self.assertRaisesRegex(ValueError, "every preparation part"):
+                join_shards([root / "part0", root / "part1"], root / "missing")
+            index = json.loads((root / "part1/index.json").read_text())
+            (root / "part1/index.json").write_text(json.dumps({**index, "complete": False}))
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                join_shards([root / f"part{i}" for i in range(3)], root / "partial")
+
+    def test_failed_write_stops_preparation(self):
+        # A disk that turned read-only mid-run once made every later video count as "rejected".
+        from unittest import mock
+        from frameguard.prepare import prepare
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = self.fake_preparation(Path(directory))
+            with mock.patch("frameguard.prepare.np.save", side_effect=OSError(30, "Read-only file system")):
+                with self.assertRaises(OSError):
+                    prepare(manifest, Path(directory) / "crops", "detector", 64)
+
 
 if __name__ == "__main__":
     unittest.main()

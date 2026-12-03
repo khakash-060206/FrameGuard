@@ -8,7 +8,7 @@ import numpy as np
 import torch
 from sklearn.metrics import roc_auc_score
 
-from .data import Samples, read_index
+from .data import Samples, load_crops, read_index
 from .media import normalise
 from .metrics import classification_metrics, select_threshold, diagnostic_curves
 from .model import load_checkpoint
@@ -198,7 +198,7 @@ def robustness(folder, checkpoint, output, split="test", device="cpu", max_frame
     for name, kind, level in ROBUSTNESS_CONDITIONS:
         temporal, spatial = [], []
         for row, probe in zip(rows, probes):
-            crops = np.load(folder / row["crops_file"], mmap_mode="r", allow_pickle=False)[:max_frames]
+            crops = load_crops(folder, row)[:max_frames]
             with np.load(folder / row["file"], allow_pickle=False) as data:
                 timestamps, tracks = data["timestamps"][:max_frames], data["tracks"][:max_frames]
             batch = np.stack([degrade(crop, kind, level) for crop in crops])

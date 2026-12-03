@@ -116,7 +116,7 @@ There are two ways to train from scratch:
 
 | | Where | Rough time | You need |
 |---|---|---|---|
-| **A. Kaggle, mixed datasets (recommended)** | Free Kaggle GPU (T4) | ~3.7 h (measured on a T4) | A phone-verified Kaggle account |
+| **A. Kaggle, mixed datasets (recommended)** | Free Kaggle GPU (T4) | ~3.7 h as one T4 run (Run 2); the four-part version is not timed yet | A phone-verified Kaggle account |
 | **B. Local, original FF++ Deepfakes protocol** | Your Windows PC | ~4–7 h on an NVIDIA GPU, 2–3 days on a laptop CPU | ~80 GB free disk, the dataset ZIPs |
 
 ### A. Train on Kaggle (mixed datasets)
@@ -139,11 +139,13 @@ This run trains for generalisation. It pools three datasets into one leakage-che
   - parallel face preparation
 - **Report:** results overall, per dataset and per FF++ method go to `runs/mixed-test.json`.
 
-1. On [kaggle.com](https://www.kaggle.com), create a notebook and import [`kaggle/frameguard-kaggle.ipynb`](kaggle/frameguard-kaggle.ipynb) (*File → Import Notebook*).
+The notebook is run four times, because two single runs failed when Kaggle's `/tmp` disk turned read-only (see [Status](#status)). Parts 1 to 3 each prepare a third of the videos without a GPU and keep the faces, losslessly compressed, as notebook output. Part 4 trains from those outputs.
+
+1. On [kaggle.com](https://www.kaggle.com), create a notebook and import [`kaggle/frameguard-kaggle.ipynb`](kaggle/frameguard-kaggle.ipynb) (*File → Import Notebook*). Do this once for each of parts 1, 2 and 3, and set `PART` in the settings cell.
 2. *Add Input*: the three datasets above. They are mounted directly, so nothing has to be downloaded or uploaded.
-3. *Settings*: **Accelerator → GPU T4**, **Internet → On**.
-4. **Save Version → Save & Run All (Commit)**. The run continues with the browser closed (12-hour limit). Face preparation prints an ETA every 25 videos (it took 2 h 22 min in Run 2).
-5. When it finishes, download `frameguard-results.zip` from the version's **Output** tab and unzip it into your local project to view the results in the dashboard.
+3. *Settings*: **Accelerator → None**, **Internet → On**. Then **Save Version → Save & Run All (Commit)**. Each run continues with the browser closed (12-hour limit).
+4. When all three have succeeded, import the notebook a fourth time and set `PART = 4`. *Add Input*: the outputs of the three notebooks (the datasets are not needed). *Settings*: **Accelerator → GPU T4**, **Internet → On**. Save & Run All again.
+5. Download `frameguard-results.zip` from part 4's **Output** tab and unzip it into your local project to view the results in the dashboard. If the log says `!!! EXPERIMENT FAILED`, the ZIP holds only what finished.
 
 The original single-method run (FF++ Deepfakes only, Celeb-DF test list as an unseen dataset) is still available. Run `scripts/run_experiment.py` without `--dfdc`; that is what produced the results in [Status](#status).
 
@@ -243,7 +245,7 @@ Each JSONL record holds per-face boxes, scores, threshold, mode (`spatial` or `t
 ### Tests
 
 ```powershell
-python -m unittest discover -s tests -v   # 48 tests
+python -m unittest discover -s tests -v   # 50 tests
 node tests/test_charts.cjs                # dashboard chart maths
 ```
 
@@ -257,7 +259,7 @@ frameguard/
   manifest.py    manifest schema and validation
   media.py       decoding and MediaPipe face detection
   temporal.py    IoU face tracking and sliding windows
-  prepare.py     face-crop extraction to memory-mapped arrays
+  prepare.py     face-crop extraction, whole or in parts that are joined later
   data.py        datasets, balanced sampler, feature caching
   model.py       EfficientNet-B0 + image head + LSTM + sequence head
   train.py       two-stage training and checkpoint selection
@@ -279,11 +281,17 @@ tests/           unit tests (Python + Node)
 |---|---|
 | Data import, manifests, leakage checks | ✅ Done |
 | Face detection, tracking, cropping | ✅ Done (280,374 crops) |
-| Code, CLI, dashboard, tests | ✅ Done (48/48 tests passing) |
+| Code, CLI, dashboard, tests | ✅ Done (50/50 tests passing) |
 | Run 1: FF++ Deepfakes only, Celeb-DF as unseen dataset | ✅ Done (archived) |
 | Run 2: mixed datasets (FF++ 4 methods + Celeb-DF + DFDC, augmentation, unseen FaceShifter test) | ✅ Done (**current model**) |
-| Run 3: Run 2 + self-blended images + YuNet fallback, with single-image, robustness and temporal-ablation results | ⏳ Ready to run on Kaggle |
+| Run 3: Run 2 + self-blended images + YuNet fallback, with single-image, robustness and temporal-ablation results | ⏳ **No results yet.** Two Kaggle runs failed before training; a four-part version is ready to run |
 | Comparison with other architectures (MesoNet, ResNet-50, EfficientNet-B4), calibration | 🔜 Planned |
+
+**Run 3 so far:**
+
+- **Attempt 1 (1 December 2026)** stopped after 4 h 1 min with `tar: … Cannot open: Read-only file system` and no output.
+- **Attempt 2 (2 December 2026)** failed in face preparation. At about video 12,025 of 13,564, three hours in, `/tmp` turned read-only. Every later video was counted as rejected, and the run stopped when it could not write its index. Why Kaggle's disk turned read-only is not known.
+- **Changes since then:** preparation runs in three parts, crops go to `/kaggle/working` in a lossless format, and a failed write now stops the run. JPEG storage was ruled out: on 73 sample crops, quality 95 shifted the Run 2 CNN's score by a median of about 0.6 log-odds.
 
 **Run 3 success criteria, fixed before running it:** FaceShifter (unseen method) ROC-AUC above Run 2's 0.641, with the 95% interval's lower bound above 0.641, while the all-datasets ROC-AUC stays at 0.979 or above; and more than Run 2's 69.6% of test videos scored. Run 2 and Run 3 are also compared on the test videos both runs scored. The ablation picks its window length and cell type on validation data only.
 

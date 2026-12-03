@@ -32,7 +32,41 @@ def read_index(folder, kind="crops"):
             crop_file = (folder / row["crops_file"]).resolve()
             if not crop_file.is_relative_to(folder.resolve()) or not crop_file.is_file():
                 raise ValueError(f"Invalid crop path: {crop_file}")
+        if kind == "crops" and row.get("pack") and not Path(row["pack"]).is_file():
+            raise ValueError(f"Missing packed crops: {row['pack']}")
     return index
+
+
+class PackedCrops:
+    """One video's lossless WebP crops inside a crops.bin; indexing returns the same arrays as the raw .npy file."""
+
+    def __init__(self, path, offsets):
+        self.path, self.offsets = path, offsets
+
+    def __len__(self):
+        return len(self.offsets) - 1
+
+    def __getitem__(self, index):
+        selected = range(len(self))[index]
+        if isinstance(selected, int):
+            return self[selected:selected + 1][0]
+        if not len(selected) or selected.step != 1:
+            raise IndexError("Packed crops support single items and non-empty contiguous slices")
+        bounds = self.offsets[selected.start:selected.stop + 1]
+        with open(self.path, "rb") as stream:
+            stream.seek(int(bounds[0]))
+            data = np.frombuffer(stream.read(int(bounds[-1] - bounds[0])), dtype=np.uint8)
+        bounds = bounds - bounds[0]
+        return np.stack([cv2.cvtColor(cv2.imdecode(data[a:b], cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+                         for a, b in zip(bounds[:-1], bounds[1:])])
+
+
+def load_crops(folder, row):
+    """A video's face crops, whichever way they were prepared: packed, memory-mapped .npy, or inside the .npz."""
+    if row.get("crops_file"):
+        return np.load(Path(folder) / row["crops_file"], mmap_mode="r", allow_pickle=False)
+    with np.load(Path(folder) / row["file"], allow_pickle=False) as data:
+        return PackedCrops(row["pack"], data["offsets"]) if row.get("pack") else data["crops"]
 
 
 def augment(crop, rng=random):
@@ -104,7 +138,7 @@ class Samples(Dataset):
                         for start in window_starts(data["timestamps"][indices]):
                             self.samples.append((video, indices[start:start + 16]))
                 else:
-                    count = row["frames"] if row.get("crops_file") else len(data["crops"])
+                    count = row["frames"] if row.get("crops_file") or row.get("pack") else len(data["crops"])
                     self.samples.extend((video, i) for i in range(count))
         self.cached_video, self.cached_data = None, None
         if not self.samples:
@@ -117,11 +151,11 @@ class Samples(Dataset):
         video, selected = self.samples[index]
         if video != self.cached_video:
             row = self.videos[video]
-            if not self.temporal and row.get("crops_file"):
-                self.cached_data = np.load(self.folder / row["crops_file"], mmap_mode="r", allow_pickle=False)
-            else:
+            if self.temporal:
                 with np.load(self.folder / row["file"], allow_pickle=False) as data:
-                    self.cached_data = data["features" if self.temporal else "crops"].copy()
+                    self.cached_data = data["features"].copy()
+            else:
+                self.cached_data = load_crops(self.folder, row)
             self.cached_video = video
         if self.temporal:
             value = torch.from_numpy(self.cached_data[selected].copy()).float()
@@ -161,7 +195,7 @@ def cache_features(folder, checkpoint, output, device="cpu"):
     for row in index["videos"]:
         with np.load(folder / row["file"], allow_pickle=False) as data:
             features, logits = [], []
-            crops = np.load(folder / row["crops_file"], mmap_mode="r", allow_pickle=False) if row.get("crops_file") else data["crops"]
+            crops = load_crops(folder, row)
             with torch.inference_mode():
                 for start in range(0, len(crops), 16):
                     encoded = model.encode(normalise(crops[start:start + 16].copy()).to(device))
