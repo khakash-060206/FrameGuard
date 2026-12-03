@@ -1,51 +1,48 @@
-/* FrameGuard dashboard. A lab-instrument sheet: cool neutral paper, DIN-style figures, data in the validated chart palette. */
+/* FrameGuard dashboard. Default: a night-shift forensics terminal - near-black glass, hairline neon rules, bevelled
+   panels, monospace readouts. Chart marks use a validated palette (dataviz validator, dark band); the brighter neon is
+   reserved for chrome. The light theme keeps the original lab-sheet look. */
 :root {
-  color-scheme: light;
-  --page: #e8ecea;
-  --surface: #fbfcfb;
-  --surface-2: #f1f4f2;
-  --ink: #121619;
-  --ink-2: #4b5459;
-  --muted: #727b80;
-  --rule: #cfd6d2;
-  --grid: #e1e6e3;
-  --axis: #b4bdb8;
-  --focus: #2a78d6;
-  --lstm: #2a78d6;
-  --cnn: #eb6834;
-  --real: #1baf7a;
-  --fake: #6250d6;
-  --p3: #1baf7a;
-  --good: #0ca30c;
-  --warn: #fab219;
-  --crit: #d03b3b;
-  --good-ink: #006300;
-  --warn-ink: #7a5200;
-  --crit-ink: #a8231f;
-  --good-wash: #e6f4e6;
-  --warn-wash: #fdf3dc;
-  --crit-wash: #fbe9e8;
-  --band: rgba(250, 178, 25, 0.16);
+  color-scheme: dark;
+  --page: #07090d;
+  --surface: #0e1118;
+  --surface-2: #151a24;
+  --ink: #e6f1f5;
+  --ink-2: #a7b6c4;
+  --muted: #6f8094;
+  --rule: #1f2a3a;
+  --grid: #172030;
+  --axis: #2e3d52;
+  --focus: #f3e600;
+  --neon: #2de2ff;
+  --neon-dim: rgba(45, 226, 255, 0.28);
+  --acid: #f3e600;
+  --lstm: #0aa8c9;
+  --cnn: #f2388f;
+  --real: #1db577;
+  --fake: #a66bff;
+  --p3: #c99200;
+  --good: #1db577;
+  --warn: #e6c200;
+  --crit: #ff4d6a;
+  --good-ink: #4be3a0;
+  --warn-ink: #f3d34a;
+  --crit-ink: #ff7a8f;
+  --good-wash: #0c2119;
+  --warn-wash: #211d08;
+  --crit-wash: #290d15;
+  --band: rgba(243, 230, 0, 0.10);
+  --scan: repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0.022) 0 1px, transparent 1px 3px);
   --figure: "Bahnschrift", "DIN Alternate", "Barlow Semi Condensed", "Arial Narrow", system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
   --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
-@media (prefers-color-scheme: dark) {
-  :root:where(:not([data-theme="light"])) {
-    color-scheme: dark;
-    --page: #0f1213; --surface: #181b1d; --surface-2: #1f2326; --ink: #eef1ef; --ink-2: #b9c1bd; --muted: #8a9396;
-    --rule: #2c3134; --grid: #262b2e; --axis: #3b4246; --focus: #6da7ec;
-    --lstm: #3987e5; --cnn: #d95926; --real: #199e70; --fake: #9085e9; --p3: #199e70;
-    --good-ink: #46c946; --warn-ink: #f2b84b; --crit-ink: #ef7b7b;
-    --good-wash: #13261a; --warn-wash: #2a2312; --crit-wash: #2c1717; --band: rgba(250, 178, 25, 0.12);
-  }
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --page: #0f1213; --surface: #181b1d; --surface-2: #1f2326; --ink: #eef1ef; --ink-2: #b9c1bd; --muted: #8a9396;
-  --rule: #2c3134; --grid: #262b2e; --axis: #3b4246; --focus: #6da7ec;
-  --lstm: #3987e5; --cnn: #d95926; --real: #199e70; --fake: #9085e9; --p3: #199e70;
-  --good-ink: #46c946; --warn-ink: #f2b84b; --crit-ink: #ef7b7b;
-  --good-wash: #13261a; --warn-wash: #2a2312; --crit-wash: #2c1717; --band: rgba(250, 178, 25, 0.12);
+:root[data-theme="light"] {
+  color-scheme: light;
+  --page: #e8ecea; --surface: #fbfcfb; --surface-2: #f1f4f2; --ink: #121619; --ink-2: #4b5459; --muted: #727b80;
+  --rule: #cfd6d2; --grid: #e1e6e3; --axis: #b4bdb8; --focus: #2a78d6;
+  --lstm: #2a78d6; --cnn: #eb6834; --real: #1baf7a; --fake: #6250d6; --p3: #1baf7a;
+  --good: #0ca30c; --warn: #fab219; --crit: #d03b3b; --good-ink: #006300; --warn-ink: #7a5200; --crit-ink: #a8231f;
+  --good-wash: #e6f4e6; --warn-wash: #fdf3dc; --crit-wash: #fbe9e8; --band: rgba(250, 178, 25, 0.16);
 }
 
 * { box-sizing: border-box; }
@@ -308,3 +305,57 @@ footer { max-width: 1240px; margin: 0 auto; padding: 0 24px 40px; font-size: 13p
 }
 .filters.inline { border: 0; padding: 0; margin: 0; }
 #inference-chart { max-width: 760px; margin: 18px auto 0; }
+#progress-table td:nth-child(2) { min-width: 220px; }
+#progress-table th { white-space: normal; vertical-align: bottom; }
+#progress-table td:first-child { white-space: nowrap; }
+
+/* Terminal theme: everything below applies only to the default dark look. */
+:root:not([data-theme="light"]) {
+  html& { background: var(--page) linear-gradient(rgba(45, 226, 255, 0.03) 1px, transparent 1px) 0 0 / 100% 32px fixed; }
+  body { background: var(--scan) fixed, linear-gradient(90deg, rgba(45, 226, 255, 0.03) 1px, transparent 1px) 0 0 / 32px 100% fixed; }
+  .masthead { background: rgba(7, 9, 13, 0.94); border-bottom-color: var(--neon-dim); box-shadow: 0 1px 0 var(--neon-dim), 0 6px 24px -12px rgba(45, 226, 255, 0.35); }
+  .wordmark strong { font-family: var(--mono); font-size: 19px; color: var(--acid); letter-spacing: 0; }
+  .wordmark strong::after { content: "_"; color: var(--neon); margin-left: 2px; }
+  .tabs a { font-family: var(--mono); font-size: 13px; padding: 0 11px; }
+  @media (max-width: 1500px) { .wordmark span { display: none; } }
+  .tabs a[aria-current="page"] { color: var(--neon); border-bottom-color: var(--neon); text-shadow: 0 0 10px rgba(45, 226, 255, 0.55); }
+  .connection { font-family: var(--mono); font-size: 12px; }
+  .connection[data-state="live"]::before { box-shadow: 0 0 8px var(--good); }
+  .button, .icon-button, select, input[type="search"] { border-radius: 2px; border-color: var(--neon-dim); background: transparent; font-family: var(--mono); }
+  .button:hover:not(:disabled), .icon-button:hover { background: rgba(45, 226, 255, 0.08); border-color: var(--neon); color: var(--neon); }
+  .button.primary { background: var(--acid); border-color: var(--acid); color: #07090d; }
+  .button.primary:hover:not(:disabled) { background: #fff45c; color: #07090d; }
+  select, input[type="search"] { background: var(--surface); }
+  h2 { font-family: var(--mono); font-size: 17px; font-weight: 600; letter-spacing: 0; }
+  h2::before { content: "// "; color: var(--neon); }
+  h1 { letter-spacing: -0.4px; }
+  .notice { font-family: var(--mono); font-size: 13px; border-left-color: var(--neon); }
+  .sheet, .tiles, .verdict, .drop, .preview, .cm-cell { border-radius: 2px; }
+  .sheet, .tiles { background: var(--scan), var(--surface); border-color: var(--rule); border-top-color: var(--neon-dim); }
+  .fact .big, .tile strong, .ruler-value, .cm-cell strong, .verdict strong { font-family: var(--mono); font-stretch: normal; letter-spacing: -0.5px; }
+  .fact .big { font-size: 34px; }
+  .facts { border-top-color: var(--acid); }
+  .ruler-row.unseen { background: var(--warn-wash); box-shadow: inset 3px 0 0 var(--acid); }
+  .ruler-dot { border-color: var(--surface); }
+  .ruler-dot.k-lstm { box-shadow: 0 0 10px var(--neon); }
+  .ruler-ci { opacity: 0.55; }
+  .tooltip { background: #05070a; color: var(--ink); border: 1px solid var(--neon); border-radius: 2px; font-family: var(--mono); box-shadow: 0 0 16px -4px rgba(45, 226, 255, 0.5); }
+  .tag { border-radius: 2px; font-family: var(--mono); font-size: 11px; border: 1px solid currentColor; background: transparent; }
+  th { font-family: var(--mono); font-weight: 500; color: var(--neon); border-bottom-color: var(--neon-dim); }
+  td { border-bottom-color: var(--grid); }
+  tr.emph td { background: rgba(45, 226, 255, 0.07); }
+  .drop { border-color: var(--neon-dim); background: var(--scan), var(--surface-2); }
+  .drop:hover, .drop:focus-within { border-color: var(--neon); }
+  .chart .rule-line { stroke: var(--acid); }
+  .chart .rule-text { fill: var(--acid); }
+  ::selection { background: var(--acid); color: #07090d; }
+}
+/* Bevelled corners where supported; other browsers keep the square corners above. */
+@supports (corner-shape: bevel) {
+  :root:not([data-theme="light"]) :is(.sheet, .tiles, .verdict) { border-radius: 0 14px 0 14px; corner-shape: bevel; }
+  :root:not([data-theme="light"]) .button { border-radius: 0 7px 0 7px; corner-shape: bevel; }
+}
+@media (forced-colors: active) {
+  :root { --scan: none; }
+  .ruler-dot.k-lstm, .tooltip { box-shadow: none; }
+}

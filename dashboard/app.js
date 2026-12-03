@@ -109,25 +109,13 @@ function summary() {
   $('lede').textContent = `CNN + LSTM, scored per video on ${num(km?.count)} held-out test videos from ${datasets.join(', ').replace(/, ([^,]*)$/, ' and $1')}. Thresholds were chosen on validation data only; no test video, source video or person was seen in training.`;
 
   // The ruler: every group's ROC-AUC on a 0.5 (chance) to 1.0 scale, both models, bootstrap interval for the LSTM.
-  const scale = el('div', undefined, 'ruler-scale'), ticks = el('div', undefined, 'ruler-ticks');
-  [.5, .6, .7, .8, .9, 1].forEach(v => { const t = el('span', v === .5 ? '0.5 chance' : v.toFixed(1)); t.style.left = `${(v - .5) / .5 * 100}%`; ticks.append(t); });
-  scale.append(el('span', 'Test group'), ticks, el('span', 'ROC-AUC'));
-  $('ruler').append(scale);
-  const pos = v => `${Math.max(0, Math.min(1, (v - .5) / .5)) * 100}%`;
+  rulerScale($('ruler'), 'Test group');
   for (const {r, domain, unseen: u} of rows) {
     const mt = r.report.metrics.temporal[domain], ms = r.report.metrics.spatial?.[domain];
-    const s = stats(r.name, r.report, 'temporal', domain);
-    const row = el('div', undefined, `ruler-row${u ? ' unseen' : ''}`);
-    const name = el('div', undefined, 'ruler-name');
-    name.append(document.createTextNode(domain.replace(' (unseen method)', '')), el('small', `${num(mt.count)} videos${u ? (domain.includes('unseen') ? ', method never trained on' : ', dataset never trained on') : ''}`));
-    const track = el('div', undefined, 'ruler-track'); track.append(el('span', undefined, 'ruler-chance'));
-    if (s?.ci) { const ci = el('span', undefined, 'ruler-ci'); ci.style.left = pos(s.ci[0]); ci.style.width = `calc(${pos(s.ci[1])} - ${pos(s.ci[0])})`; track.append(ci); }
-    if (ms) { const d = el('span', undefined, 'ruler-dot k-cnn'); d.style.left = pos(ms.roc_auc); d.title = `CNN only: ${dec(ms.roc_auc)}`; track.append(d); }
-    const d = el('span', undefined, 'ruler-dot k-lstm'); d.style.left = pos(mt.roc_auc); d.title = `CNN + LSTM: ${dec(mt.roc_auc)}${s?.ci ? ` (95% CI ${dec(s.ci[0])}–${dec(s.ci[1])})` : ''}`; track.append(d);
-    const value = el('div', dec(mt.roc_auc), 'ruler-value'); value.append(el('small', `${pct(mt.recall, 0)} of fakes caught`));
-    row.append(name, track, value); $('ruler').append(row);
+    rulerRow($('ruler'), {name: domain.replace(' (unseen method)', ''), unseen: u, lstm: mt, cnn: ms?.roc_auc, ci: stats(r.name, r.report, 'temporal', domain)?.ci,
+      note: `${num(mt.count)} videos${u ? (domain.includes('unseen') ? ', method never trained on' : ', dataset never trained on') : ''}`});
   }
-  for (const [key, text] of [['k-lstm', 'CNN + LSTM (value shown)'], ['k-cnn', 'CNN only']]) { const s = el('span'); s.append(el('i', undefined, key), text); $('ruler-key').append(s); }
+  rulerKey($('ruler-key'));
 
   // Fact strip: the uncertain band, the LSTM's contribution, and the run.
   const s = known && stats(known.r.name, known.r.report, 'temporal', known.domain);
@@ -143,6 +131,94 @@ function summary() {
     fl.append(el('div', `${signed(km.f1 - ss.f1)} F1`, 'big'),
       el('p', `F1 ${dec(ss.f1)} with the CNN alone, ${dec(km.f1)} with the LSTM. The LSTM fixes ${num(pr.lstm)} videos the CNN gets wrong and breaks ${num(pr.cnn)}; McNemar ${pr.p < .001 ? 'p < 0.001' : `p = ${dec(pr.p)}`}, ${pr.p < .05 ? 'a real difference at the 5% level' : 'not significant at the 5% level'}.`));
   } else fl.append(el('p', 'Appears once both models are evaluated.'));
+}
+
+const rulerPos = v => `${Math.max(0, Math.min(1, (v - .5) / .5)) * 100}%`;
+function rulerScale(host, label) {
+  const scale = el('div', undefined, 'ruler-scale'), ticks = el('div', undefined, 'ruler-ticks');
+  [.5, .6, .7, .8, .9, 1].forEach(v => { const t = el('span', v === .5 ? '0.5 chance' : v.toFixed(1)); t.style.left = `${(v - .5) / .5 * 100}%`; ticks.append(t); });
+  scale.append(el('span', label), ticks, el('span', 'ROC-AUC'));
+  host.append(scale);
+}
+function rulerRow(host, {name, note, unseen, lstm, cnn, ci}) {
+  const row = el('div', undefined, `ruler-row${unseen ? ' unseen' : ''}`);
+  const label = el('div', undefined, 'ruler-name');
+  label.append(document.createTextNode(name), el('small', note));
+  const track = el('div', undefined, 'ruler-track'); track.append(el('span', undefined, 'ruler-chance'));
+  if (ci) { const c = el('span', undefined, 'ruler-ci'); c.style.left = rulerPos(ci[0]); c.style.width = `calc(${rulerPos(ci[1])} - ${rulerPos(ci[0])})`; track.append(c); }
+  if (finite(cnn)) { const d = el('span', undefined, 'ruler-dot k-cnn'); d.style.left = rulerPos(cnn); d.title = `CNN only: ${dec(cnn)}`; track.append(d); }
+  const d = el('span', undefined, 'ruler-dot k-lstm'); d.style.left = rulerPos(lstm.roc_auc); d.title = `CNN + LSTM: ${dec(lstm.roc_auc)}${ci ? ` (95% CI ${dec(ci[0])}–${dec(ci[1])})` : ''}`; track.append(d);
+  const value = el('div', dec(lstm.roc_auc), 'ruler-value'); value.append(el('small', `${pct(lstm.recall, 0)} of fakes caught`));
+  row.append(label, track, value); host.append(row);
+}
+function rulerKey(host) {
+  for (const [key, text] of [['k-lstm', 'CNN + LSTM (value shown)'], ['k-cnn', 'CNN only']]) { const s = el('span'); s.append(el('i', undefined, key), text); host.append(s); }
+}
+
+// ---- Progress across runs ---------------------------------------------------------------------------
+const runNumber = r => +(/^run(\d+)/.exec(r.name)?.[1] || 0);
+function runLabels(runs) { const last = Math.max(0, ...runs.map(runNumber)); return runs.map(r => `Run ${runNumber(r) || last + 1}`); }
+function runChanges(e = {}, p) {
+  if (!p) return e.protocol === 'mixed' ? 'Pooled FF++, Celeb-DF v2 and DFDC' : 'FF++ real and Deepfakes only';
+  const out = [];
+  if (e.protocol !== p.protocol) out.push(e.protocol === 'mixed' ? 'Celeb-DF v2, DFDC and 3 more FF++ methods pooled in; FaceShifter held out' : `protocol ${e.protocol}`);
+  if (e.augment && !p.augment) out.push('training augmentation');
+  if (e.max_samples !== p.max_samples && e.max_samples) out.push(`${e.max_samples} frames per video (was ${p.max_samples})`);
+  if (e.sbi && !p.sbi) out.push(`self-blended images (${Math.round(e.sbi * 100)}% of real crops)`);
+  if (e.detector !== p.detector && e.detector) out.push(e.detector === 'blazeface+yunet' ? 'YuNet face-detector fallback' : `detector ${e.detector}`);
+  return out.length ? `Added ${out.join('; ')}` : 'Same settings';
+}
+const testName = t => t.external ? `${t.group} (dataset never trained on)` : t.group.replace(' (unseen method)', ' (method never trained on)');
+const testShort = t => t.external ? `${t.group} (dataset)` : t.group.replace('FF++ ', '').replace(' (unseen method)', ' (method)');
+function runCi(label, t) { return memo(`progress:${label}:${t.group}`, () => C.bootstrapAuc(t.predictions.map(([l, s]) => ({label: l, score: s})))); }
+
+function progress() {
+  const runs = state.runs || [], labels = runLabels(runs);
+  ['progress-known', 'progress-key', 'progress-unseen'].forEach(id => $(id).replaceChildren());
+  if (!runs.length) {
+    $('progress-title').textContent = 'No training runs saved yet.';
+    $('progress-lede').textContent = 'Each finished run, and every run archived under runs/archive/, appears here.';
+    table('progress-table', [], []);
+    return;
+  }
+  const last = runs.at(-1), lastLabel = labels.at(-1);
+  const sameTest = last.unseen ? runs.findIndex(r => r.unseen?.group === last.unseen.group) : -1;
+  const first = sameTest >= 0 && sameTest < runs.length - 1 ? sameTest : null;
+  $('progress-title').textContent = first !== null
+    ? `From ${labels[first]} to ${lastLabel}, ranking of fakes from a ${last.unseen?.external ? 'dataset' : 'method'} it never saw rose from ${dec(runs[first].unseen.temporal.roc_auc)} to ${dec(last.unseen.temporal.roc_auc)}, and scored test videos from ${pct(runs[first].scored / runs[first].total, 0)} to ${pct(last.scored / last.total, 0)}.`
+    : `${runs.length} training run${runs.length > 1 ? 's' : ''} saved.`;
+  $('progress-lede').textContent = runs.length > 1
+    ? `${labels[0]} trained and tested on ${runs[0].known.group} alone (${num(runs[0].known.temporal.count)} test videos). ${lastLabel} is tested on ${num(last.known.temporal.count)} videos from ${last.known.group === 'All datasets' ? 'three datasets' : last.known.group}, a harder test, so its seen-fakes score is not directly comparable with ${labels[0]}'s.`
+    : '';
+
+  rulerScale($('progress-known'), 'Run');
+  runs.forEach((r, i) => rulerRow($('progress-known'), {name: labels[i], lstm: r.known.temporal, cnn: r.known.spatial_auc, ci: runCi(labels[i], r.known),
+    note: `${r.known.group}, ${num(r.known.temporal.count)} videos`}));
+  rulerKey($('progress-key'));
+  rulerScale($('progress-unseen'), 'Run');
+  runs.forEach((r, i) => { if (r.unseen) rulerRow($('progress-unseen'), {name: labels[i], unseen: true, lstm: r.unseen.temporal, cnn: r.unseen.spatial_auc, ci: runCi(labels[i], r.unseen),
+    note: `${testName(r.unseen)}, ${num(r.unseen.temporal.count)} videos`}); });
+  const groups = [...new Set(runs.filter(r => r.unseen).map(r => r.unseen.group))];
+  $('progress-unseen-note').textContent = groups.length > 1
+    ? `Each run's test of fakes made in a way that was kept out of its training. The test changed: ${groups.map(g => runs.filter(r => r.unseen?.group === g).map(r => labels[runs.indexOf(r)]).join(' and ') + ' used ' + g.replace(' (unseen method)', '')).join('; ')}. Compare rows that share a test.`
+    : 'Each run’s test of fakes made in a way that was kept out of its training.';
+
+  table('progress-table', ['Run', 'What changed', 'Test videos scored', 'ROC-AUC', 'Accuracy', 'F1', 'Fakes caught', 'Real flagged', 'Never-seen test', 'Its ROC-AUC', 'Its fakes caught'],
+    runs.map((r, i) => { const k = r.known.temporal, u = r.unseen?.temporal;
+      return [labels[i], runChanges(r.experiment || {}, i ? runs[i - 1].experiment || {} : null), `${num(r.scored)} of ${num(r.total)} (${pct(r.scored / r.total, 0)})`,
+        dec(k.roc_auc), pct(k.accuracy), dec(k.f1), pct(k.recall), pct(k.false_positive_rate), r.unseen ? testShort(r.unseen) : '–', dec(u?.roc_auc), pct(u?.recall)]; }),
+    {numeric: [3, 4, 5, 6, 7, 9, 10], emph: i => i === runs.length - 1});
+
+  // Learning curves: the newest run takes the primary colour; older runs step back through the palette.
+  const recent = runs.slice(-3), keys = ['k-lstm', 'k-cnn', 'k-p3'];
+  for (const [stage, chart, title] of [['spatial', 'progress-cnn-chart', 'CNN validation ROC-AUC by run'], ['temporal', 'progress-lstm-chart', 'LSTM validation ROC-AUC by run']]) {
+    const series = recent.map((r, i) => ({name: labels[runs.indexOf(r)], key: keys[recent.length - 1 - i], markers: true,
+      points: (r.histories[stage] || []).map((v, e) => [e + 1, v])})).filter(s => s.points.length);
+    const n = Math.max(2, ...series.map(s => s.points.length)), low = Math.min(.9, ...series.flatMap(s => s.points.map(p => p[1])).filter(finite));
+    C.lineChart($(chart), {width: 560, height: 300, title, empty: 'No training history saved.',
+      x: {min: 1, max: n, label: 'Epoch', ticks: Array.from({length: n}, (_, i) => i + 1), format: v => String(v)},
+      y: {min: Math.max(0, Math.floor(low * 10) / 10), max: 1, label: 'Val. ROC-AUC'}, series});
+  }
 }
 
 function runFact() {
@@ -457,7 +533,7 @@ function notice() {
   else if (!state.reports.length) n.textContent = 'No results saved yet. Charts fill in from completed training and evaluation; nothing here is example data.';
   else n.textContent = 'Every number on this page comes from the saved evaluation report. Thresholds were chosen on validation data, never on the test set.';
 }
-const pages = {summary: 'Summary', results: 'Test results', training: 'Training', data: 'Data', try: 'Try it'};
+const pages = {summary: 'Summary', progress: 'Progress', results: 'Test results', training: 'Training', data: 'Data', try: 'Try it'};
 function route() {
   const page = Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'summary';
   document.querySelectorAll('.page').forEach(p => { p.hidden = p.id !== page; });
@@ -469,7 +545,7 @@ function render() {
   domainOptions();
   selectOptions($('history-select'), state.histories.map(h => [h.name, h.epochs[0]?.stage === 'temporal' ? 'LSTM (stage B)' : h.epochs[0]?.stage === 'spatial' ? 'CNN (stage A)' : h.name]), 'No training history yet');
   selectOptions($('checkpoint-select'), [...(state.checkpoints || [])].sort((a, b) => (b === 'temporal.pt') - (a === 'temporal.pt')).map(c => [c, c === 'temporal.pt' ? 'CNN + LSTM (temporal.pt, recommended)' : c === 'spatial.pt' ? 'CNN only (spatial.pt)' : c]), 'No trained model');
-  notice(); summary(); results(); training(); data(); uploadHint(); inferenceReady();
+  notice(); summary(); progress(); results(); training(); data(); uploadHint(); inferenceReady();
 }
 async function refresh() {
   if (location.protocol === 'file:') { $('connection').textContent = 'Offline snapshot'; $('updated').textContent = 'To update this snapshot, run python -m frameguard dashboard --export'; return; }
@@ -485,11 +561,12 @@ function download(name, content, type) { const url = URL.createObjectURL(new Blo
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
   $('theme').textContent = theme === 'dark' ? 'Light' : 'Dark';
-  try { localStorage.setItem('frameguard-theme', theme); } catch { /* storage unavailable: theme lasts for this visit */ }
+  try { localStorage.setItem('frameguard-theme-v2', theme); } catch { /* storage unavailable: theme lasts for this visit */ }
 }
 let storedTheme = null;
-try { storedTheme = localStorage.getItem('frameguard-theme'); } catch { storedTheme = null; }
-setTheme(storedTheme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+// Dark is the designed default; the key changed with the redesign so an earlier automatic "light" is not reused.
+try { storedTheme = localStorage.getItem('frameguard-theme-v2'); } catch { storedTheme = null; }
+setTheme(storedTheme || 'dark');
 $('theme').addEventListener('click', () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'));
 $('report-select').addEventListener('change', () => { domainOptions(); shown = 50; results(); });
 ['domain-select', 'model-select'].forEach(id => $(id).addEventListener('change', () => { shown = 50; results(); }));

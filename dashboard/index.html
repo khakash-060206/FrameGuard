@@ -14,6 +14,7 @@
       <a class="wordmark" href="#summary"><strong>FrameGuard</strong><span>Deepfake detector: experiment record</span></a>
       <nav class="tabs" aria-label="Sections">
         <a href="#summary" data-page="summary">Summary</a>
+        <a href="#progress" data-page="progress">Progress</a>
         <a href="#results" data-page="results">Test results</a>
         <a href="#training" data-page="training">Training</a>
         <a href="#data" data-page="data">Data</a>
@@ -48,6 +49,44 @@
         <div class="fact" id="fact-uncertain"></div>
         <div class="fact" id="fact-lstm"></div>
         <div class="fact" id="fact-run"></div>
+      </div>
+    </section>
+
+    <!-- Progress across runs -->
+    <section id="progress" class="page" hidden aria-labelledby="progress-title">
+      <h1 id="progress-title">No training runs saved yet.</h1>
+      <p id="progress-lede" class="lede"></p>
+
+      <div class="section">
+        <div class="section-head">
+          <h2>Fakes like the ones it trained on</h2>
+          <p>CNN + LSTM ROC-AUC on each run's own held-out test videos. The bar around each blue dot is a 95% bootstrap interval.</p>
+        </div>
+        <div class="sheet"><div id="progress-known" class="ruler"></div><div id="progress-key" class="key"></div></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <h2>Fakes it never saw</h2>
+          <p id="progress-unseen-note">Each run's test of fakes made in a way that was kept out of its training.</p>
+        </div>
+        <div class="sheet"><div id="progress-unseen" class="ruler"></div></div>
+      </div>
+
+      <div class="section sheet">
+        <div class="section-head"><h2>Run by run</h2><p>CNN + LSTM, per video, at each run's validation-selected threshold.</p></div>
+        <div id="progress-table" class="table-wrap"></div>
+      </div>
+
+      <div class="section grid-2">
+        <div class="sheet chart-sheet">
+          <div class="chart-head"><div><h2>Learning curve: CNN</h2><p>Validation ROC-AUC per epoch. Each run validates on its own split.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="progress-cnn-chart" type="button">SVG</button></div></div>
+          <div id="progress-cnn-chart" class="chart"></div>
+        </div>
+        <div class="sheet chart-sheet">
+          <div class="chart-head"><div><h2>Learning curve: LSTM</h2><p>Validation ROC-AUC per epoch, trained on the frozen CNN's features.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="progress-lstm-chart" type="button">SVG</button></div></div>
+          <div id="progress-lstm-chart" class="chart"></div>
+        </div>
       </div>
     </section>
 
