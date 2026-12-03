@@ -55,39 +55,6 @@ class MLTests(unittest.TestCase):
         self.assertEqual(domains[2], ["FF++ FaceShifter (unseen method)"])
         self.assertEqual(domains[3], ["DFDC", "All datasets"])
 
-    def test_self_blend_changes_face_not_border(self):
-        import random
-        import numpy as np
-        from frameguard.data import self_blend
-        rng = np.random.default_rng(1)
-        crop = (rng.random((224, 224, 3)) * 255).astype(np.uint8)
-        out = self_blend(crop, random.Random(4))
-        self.assertEqual((out.shape, out.dtype), ((224, 224, 3), np.uint8))
-        change = np.abs(out.astype(int) - crop.astype(int))
-        self.assertLess(change[:10, :10].mean(), 1)        # corners lie outside the blend mask
-        self.assertGreater(change[100:124, 100:124].mean(), 2)  # the face centre is blended
-        self.assertTrue(np.array_equal(out, self_blend(crop, random.Random(4))))
-
-    def test_degrade_keeps_shape_and_loses_detail(self):
-        import cv2
-        import numpy as np
-        from frameguard.evaluate import ROBUSTNESS_CONDITIONS, degrade
-        crop = (np.indices((224, 224)).sum(0) % 2 * 255).astype(np.uint8)[..., None].repeat(3, 2)  # fine checkerboard
-        sharpness = lambda image: cv2.Laplacian(cv2.cvtColor(image, cv2.COLOR_RGB2GRAY), cv2.CV_64F).var()
-        for _, kind, level in ROBUSTNESS_CONDITIONS:
-            out = degrade(crop, kind, level)
-            self.assertEqual((out.shape, out.dtype), ((224, 224, 3), np.uint8))
-        self.assertTrue(np.array_equal(degrade(crop, "none", None), crop))
-        self.assertLess(sharpness(degrade(crop, "scale", 0.25)), sharpness(crop) / 10)
-        self.assertLess(sharpness(degrade(crop, "jpeg", 15)), sharpness(crop))
-
-    @unittest.skipUnless(Path("models/blaze_face_short_range.tflite").is_file(), "face detector asset not downloaded")
-    def test_missing_yunet_fallback_is_reported(self):
-        from frameguard.media import FaceDetector, detector_name
-        with self.assertRaisesRegex(ValueError, "YuNet"):
-            FaceDetector("models/blaze_face_short_range.tflite", "models/missing-yunet.onnx")
-        self.assertEqual((detector_name(), detector_name("y.onnx")), ("blazeface", "blazeface+yunet"))
-
     def test_rgb_preprocessing(self):
         import numpy as np
         from frameguard.media import normalise
@@ -187,31 +154,6 @@ class MLTests(unittest.TestCase):
             self.assertEqual(len(result["temporal_predictions"]), 2)
             self.assertEqual(result["unassessed"], [])
             self.assertIn("curves", result)
-            image = result["image_level"]
-            self.assertEqual(image["metrics"]["synthetic-test-fixture"]["frames"], 32)
-            self.assertEqual(image["metrics"]["synthetic-test-fixture"]["site_threshold"]["roc_auc"], 1.0)
-            self.assertIn("frame_threshold", image["metrics"]["synthetic-test-fixture"])
-            # The same fixture as prepared face crops: robustness re-scores degraded crops, SBI relabels real crops.
-            from frameguard.data import Samples
-            from frameguard.evaluate import robustness
-            from frameguard.ablation import ablate_temporal
-            crops = root / "crops"
-            crops.mkdir()
-            crop_rows = []
-            for row in rows:
-                np.save(crops / f"{row['video_id']}.crops.npy", np.full((16, 224, 224, 3), 60 + 120 * row["label"], np.uint8))
-                np.savez_compressed(crops / row["file"], timestamps=np.arange(16) / 8, tracks=np.zeros(16, dtype=np.int64))
-                crop_rows.append({**row, "crops_file": f"{row['video_id']}.crops.npy", "frames": 16})
-            (crops / "index.json").write_text(json.dumps({**index, "videos": crop_rows}), encoding="utf-8")
-            robustness(crops, checkpoint, root / "robustness.json")
-            conditions = json.loads((root / "robustness.json").read_text())["conditions"]
-            self.assertEqual([c["name"] for c in conditions][:2], ["Original", "JPEG quality 75"])
-            self.assertIn("synthetic-test-fixture", conditions[0]["metrics"]["temporal"])
-            self.assertEqual({Samples(crops, "train", sbi=1.0)[i][1].item() for i in range(32)}, {1.0})
-            self.assertEqual({Samples(crops, "train")[i][1].item() for i in range(16)}, {0.0})
-            ablation = ablate_temporal(root, checkpoint, root / "ablation.json", windows=(8, 16), seeds=(0,), epochs=1)
-            self.assertEqual([(v["cell"], v["window"]) for v in ablation["variants"]], [("lstm", 8), ("lstm", 16), ("gru", 8), ("gru", 16)])
-            self.assertIn(ablation["selected"]["window"], (8, 16))
             history = json.loads(checkpoint.with_suffix('.history.json').read_text())
             self.assertIn('validation_loss', history[0])
             self.assertIn('training_accuracy', history[0])

@@ -55,7 +55,7 @@ def video_predictions(model, dataset, batch_size, device, workers=0, amp=False):
 
 
 def train(folder, output, stage, checkpoint=None, epochs=5, batch_size=8, device="cpu", seed=42,
-          frames_per_video=None, workers=0, amp=None, augment=False, sbi=0.0):
+          frames_per_video=None, workers=0, amp=None, augment=False):
     """Train one stage.
 
     frames_per_video: spatial stage only. Draw this many crops per training video per epoch
@@ -64,7 +64,6 @@ def train(folder, output, stage, checkpoint=None, epochs=5, batch_size=8, device
     workers: DataLoader worker processes.
     amp: float16 mixed precision on CUDA. None = on for CUDA, off for CPU.
     augment: spatial stage only. Random flips, rescaling, blur, colour and JPEG changes on training crops.
-    sbi: spatial stage only. Probability that a sampled real crop becomes a self-blended fake (data.self_blend).
     """
     if epochs < 1 or batch_size < 1 or workers < 0:
         raise ValueError("epochs and batch_size must be positive; workers cannot be negative")
@@ -75,11 +74,9 @@ def train(folder, output, stage, checkpoint=None, epochs=5, batch_size=8, device
     np.random.seed(seed)
     torch.manual_seed(seed)
     temporal = stage == "temporal"
-    if (augment or sbi) and temporal:
-        raise ValueError("augment and sbi apply to the spatial stage only")
-    if not 0 <= sbi <= 1:
-        raise ValueError("sbi must be a probability between 0 and 1")
-    training, validation = Samples(folder, "train", temporal, augment, sbi), Samples(folder, "val", temporal)
+    if augment and temporal:
+        raise ValueError("augment applies to the spatial stage only")
+    training, validation = Samples(folder, "train", temporal, augment), Samples(folder, "val", temporal)
     if len({validation.videos[v]["label"] for v, _ in validation.samples}) != 2:
         raise ValueError("Validation needs assessable videos from both classes")
     output = Path(output)
@@ -158,8 +155,7 @@ def train(folder, output, stage, checkpoint=None, epochs=5, batch_size=8, device
                                            for row in training.index["videos"] if row["split"] in {"train", "val"}],
                        "initialisation": "ImageNet EfficientNet-B0", "batch_size": batch_size,
                        "sampler": "dataset-and-class balanced, then video-balanced replacement", "device": device,
-                       "max_samples": training.index.get("max_samples"), "detector": training.index.get("detector", "blazeface"),
-                       "sbi": metadata.get("sbi", 0.0) if temporal else sbi,
+                       "max_samples": training.index.get("max_samples"),
                        "frames_per_video": None if temporal else frames_per_video, "samples_per_epoch": seen,
                        "mixed_precision": amp,
                        "python": platform.python_version(), "torch": str(torch.__version__),

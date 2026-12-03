@@ -14,9 +14,6 @@ ASSETS = (
     ("https://download.pytorch.org/models/efficientnet_b0_rwightman-7f5810bc.pth",
      ".cache/torch/hub/checkpoints/efficientnet_b0_rwightman-7f5810bc.pth",
      "7f5810bc96def8f7552d5b7e68d53c4786f81167d28291b21c0d90e1fca14934"),
-    ("https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx",
-     "models/face_detection_yunet_2023mar.onnx",
-     "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4"),
 )
 
 

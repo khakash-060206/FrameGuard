@@ -20,61 +20,34 @@ def normalise(crops):
     return (tensor - tensor.new_tensor(MEAN)[None, :, None, None]) / tensor.new_tensor(STD)[None, :, None, None]
 
 
-YUNET_FILE = "face_detection_yunet_2023mar.onnx"
-
-
-def detector_name(fallback_path=None):
-    """Name recorded with prepared crops and checkpoints, so inference uses the detector the model was trained with."""
-    return "blazeface+yunet" if fallback_path else "blazeface"
-
-
-def _crop(rgb, x, y, w, h):
-    """The face box widened by 20% on each side, resized to the 224 x 224 model input; None if too small."""
-    height, width = rgb.shape[:2]
-    if min(w, h) < 32:
-        return None
-    x1, y1 = max(0, int(x - w * 0.2)), max(0, int(y - h * 0.2))
-    x2, y2 = min(width, int(x + w * 1.2)), min(height, int(y + h * 1.2))
-    if x2 - x1 < 32 or y2 - y1 < 32:
-        return None
-    return (x1, y1, x2, y2), cv2.resize(rgb[y1:y2, x1:x2], (224, 224), interpolation=cv2.INTER_AREA)
-
-
 class FaceDetector:
-    """MediaPipe BlazeFace (short range). With fallback_path, OpenCV YuNet runs on frames where BlazeFace finds no
-    face: it finds small and distant faces BlazeFace misses, but is about 6x slower, so it is not run on every frame."""
-
-    YUNET_MAX_SIDE = 1280  # 1080p frames are detected at 1280 px wide: distant faces survive, cost stays ~0.1 s
-
-    def __init__(self, model_path, fallback_path=None):
+    def __init__(self, model_path):
         if not Path(model_path).is_file():
             raise ValueError(f"Missing MediaPipe face detection asset: {model_path}. Run setup.ps1 to download it.")
-        if fallback_path and not Path(fallback_path).is_file():
-            raise ValueError(f"Missing YuNet face detection asset: {fallback_path}. Run setup.ps1 to download it.")
         import mediapipe as mp
         from mediapipe.tasks import python
         from mediapipe.tasks.python import vision
         self.mp = mp
         self.detector = vision.FaceDetector.create_from_options(vision.FaceDetectorOptions(
             base_options=python.BaseOptions(model_asset_path=str(model_path)), min_detection_confidence=0.5))
-        self.fallback = cv2.FaceDetectorYN.create(str(fallback_path), "", (320, 320), 0.8, 0.3, 50) if fallback_path else None
-        self.name = detector_name(fallback_path)
 
     def detect(self, bgr):
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         detections = self.detector.detect(self.mp.Image(image_format=self.mp.ImageFormat.SRGB, data=rgb)).detections
-        boxes = [(d.bounding_box.origin_x, d.bounding_box.origin_y, d.bounding_box.width, d.bounding_box.height) for d in detections]
-        if not boxes and self.fallback is not None:
-            boxes = self._yunet(bgr)
-        return [face for face in (_crop(rgb, *box) for box in boxes) if face is not None]
-
-    def _yunet(self, bgr):
-        height, width = bgr.shape[:2]
-        scale = min(1.0, self.YUNET_MAX_SIDE / max(height, width))
-        image = cv2.resize(bgr, (int(width * scale), int(height * scale)), interpolation=cv2.INTER_AREA) if scale < 1 else bgr
-        self.fallback.setInputSize((image.shape[1], image.shape[0]))
-        _, faces = self.fallback.detect(image)
-        return [] if faces is None else [tuple(float(v) / scale for v in face[:4]) for face in faces]
+        height, width = rgb.shape[:2]
+        result = []
+        for detection in detections:
+            box = detection.bounding_box
+            if min(box.width, box.height) < 32:
+                continue
+            x1 = max(0, int(box.origin_x - box.width * 0.2))
+            y1 = max(0, int(box.origin_y - box.height * 0.2))
+            x2 = min(width, int(box.origin_x + box.width * 1.2))
+            y2 = min(height, int(box.origin_y + box.height * 1.2))
+            if x2 - x1 >= 32 and y2 - y1 >= 32:
+                crop = cv2.resize(rgb[y1:y2, x1:x2], (224, 224), interpolation=cv2.INTER_AREA)
+                result.append(((x1, y1, x2, y2), crop))
+        return result
 
     def close(self):
         self.detector.close()

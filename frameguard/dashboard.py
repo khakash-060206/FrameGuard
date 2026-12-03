@@ -52,8 +52,6 @@ def snapshot(root=ROOT):
         prepared_path = root / "data/crops/index.json"
         prepared = read(prepared_path) if prepared_path.is_file() else None
         prepared_count = len(prepared.get("videos", [])) if isinstance(prepared, dict) else 0
-    extras = {key: read(root / "runs" / name) if (root / "runs" / name).is_file() else None
-              for key, name in (("robustness", "robustness.json"), ("ablation", "temporal-ablation.json"))}
     experiment_path = root / "runs/experiment-status.json"
     experiment = read(experiment_path) if experiment_path.is_file() else None
     dependencies = {name: importlib.util.find_spec(name) is not None for name in ("torch", "torchvision", "numpy", "cv2", "mediapipe", "sklearn")}
@@ -64,7 +62,7 @@ def snapshot(root=ROOT):
             "prepared_videos": prepared_count,
             "dependencies": dependencies, "checkpoints": checkpoints, "detector": detector,
             "can_predict": bool(checkpoints and detector and all(dependencies.values())),
-            "uncertain_margin": UNCERTAIN_MARGIN, **extras}
+            "uncertain_margin": UNCERTAIN_MARGIN}
 
 
 def export_snapshot(root=ROOT):

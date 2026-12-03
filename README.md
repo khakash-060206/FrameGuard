@@ -51,8 +51,6 @@ Training runs in two stages, so the temporal model can be compared fairly agains
 - **Loss:** `BCEWithLogitsLoss` with gradient clipping at 1.0.
 - **Sampling:** every (dataset, class) pair gets an equal share of draws, then videos are balanced, so no dataset, class or long video dominates.
 - **Augmentation (Run 2):** random flips, rescaling, blur, colour shifts and JPEG re-compression on training crops, to resist re-encoded and screenshot-style media.
-- **Self-blended images (Run 3, `--sbi 0.3`):** 30% of sampled real crops are blended onto a colour-, sharpness- and position-shifted copy of themselves and labelled manipulated (after Shiohara and Yamasaki, CVPR 2022). The model learns the blending boundary most face swaps leave instead of one method's fingerprint. Crops store no landmarks, so the blend mask is a random soft ellipse over the face.
-- **Face detection (Run 3, `--detector blazeface+yunet`):** MediaPipe BlazeFace first; OpenCV YuNet only on frames where BlazeFace finds no face. YuNet finds small and distant faces BlazeFace misses, but is about 6x slower per frame, so it is not run on every frame. The checkpoint records the detector, and inference uses the same one.
 - **Model selection:** after each epoch, scores are aggregated per video on the validation set. The checkpoint with the best **validation ROC-AUC** is kept, along with its validation-selected threshold.
 - **Reproducibility:** every checkpoint stores the seed, manifest hash, training groups, sampler, library versions, and hardware.
 
@@ -243,7 +241,7 @@ Each JSONL record holds per-face boxes, scores, threshold, mode (`spatial` or `t
 ### Tests
 
 ```powershell
-python -m unittest discover -s tests -v   # 48 tests
+python -m unittest discover -s tests -v   # 44 tests
 node tests/test_charts.cjs                # dashboard chart maths
 ```
 
@@ -279,13 +277,10 @@ tests/           unit tests (Python + Node)
 |---|---|
 | Data import, manifests, leakage checks | ✅ Done |
 | Face detection, tracking, cropping | ✅ Done (280,374 crops) |
-| Code, CLI, dashboard, tests | ✅ Done (48/48 tests passing) |
+| Code, CLI, dashboard, tests | ✅ Done (44/44 tests passing) |
 | Run 1: FF++ Deepfakes only, Celeb-DF as unseen dataset | ✅ Done (archived) |
 | Run 2: mixed datasets (FF++ 4 methods + Celeb-DF + DFDC, augmentation, unseen FaceShifter test) | ✅ Done (**current model**) |
-| Run 3: Run 2 + self-blended images + YuNet fallback, with single-image, robustness and temporal-ablation results | ⏳ Ready to run on Kaggle |
-| Comparison with other architectures (MesoNet, ResNet-50, EfficientNet-B4), calibration | 🔜 Planned |
-
-**Run 3 success criteria, fixed before running it:** FaceShifter (unseen method) ROC-AUC above Run 2's 0.641, with the 95% interval's lower bound above 0.641, while the all-datasets ROC-AUC stays at 0.979 or above; and more than Run 2's 69.6% of test videos scored. Run 2 and Run 3 are also compared on the test videos both runs scored. The ablation picks its window length and cell type on validation data only.
+| Calibration, joint fine-tuning, external detector comparison, distant-face detection | 🔜 Planned |
 
 ### Results: Run 2, mixed datasets (current model)
 

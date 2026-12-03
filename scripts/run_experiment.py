@@ -11,13 +11,9 @@ cache features -> train LSTM -> evaluate internal test -> evaluate Celeb-DF.
 
 Mixed protocol (pass --dfdc): FF++ C23 (4 trained methods; FaceShifter held out as an unseen method)
 + Celeb-DF v2 + DFDC pooled into one 70/15/15 split by connected source/identity groups. It writes
-runs/mixed-test.json with overall, per-dataset, per-method and single-image results, then
-runs/robustness.json (quality-loss tests) and runs/temporal-ablation.json (window length, LSTM vs GRU).
-It has no separate external set:
+runs/mixed-test.json with overall, per-dataset and per-method results, and has no separate external set:
 
-    python scripts/run_experiment.py --ffpp /kaggle/input/ff-c23 --celeb /kaggle/input/celeb-df-v2 \\
-        --dfdc /kaggle/input/dfdc-10 --data-dir /tmp/fg --max-samples 64 --prep-workers 4 --augment on \\
-        --sbi 0.3 --detector blazeface+yunet
+    python scripts/run_experiment.py --ffpp /kaggle/input/ff-c23 --celeb /kaggle/input/celeb-df-v2         --dfdc /kaggle/input/dfdc-10 --data-dir /tmp/fg --max-samples 64 --prep-workers 4 --augment on
 
 Datasets can be ZIP files (extracted into --data-dir) or already-extracted folders
 (used in place). Live state is written to runs/experiment-status.json. The runner stops
@@ -41,7 +37,6 @@ os.environ["MPLCONFIGDIR"] = str(ROOT / ".cache/matplotlib")
 
 REFERENCE_SPLIT = Path("splits/reference-split.csv")
 DETECTOR = "models/blaze_face_short_range.tflite"
-YUNET = "models/face_detection_yunet_2023mar.onnx"
 STATUS = ROOT / "runs/experiment-status.json"
 
 
@@ -71,10 +66,6 @@ def arguments():
     parser.add_argument("--prep-workers", type=int, default=1, help="Parallel face-preparation processes (default: 1)")
     parser.add_argument("--augment", default="auto", choices=["auto", "on", "off"],
                         help="Spatial training augmentation; auto = on for the mixed protocol only (default: auto)")
-    parser.add_argument("--sbi", type=float, default=0.0,
-                        help="Spatial training: probability a sampled real crop becomes a self-blended fake (default: 0)")
-    parser.add_argument("--detector", default="blazeface", choices=["blazeface", "blazeface+yunet"],
-                        help="Face detection: BlazeFace, or BlazeFace with YuNet on frames where it finds no face (default: blazeface)")
     parser.add_argument("--amp", default="auto", choices=["auto", "on", "off"],
                         help="float16 mixed precision; auto = on for CUDA (default: auto)")
     parser.add_argument("--threads", type=int, default=4, help="PyTorch CPU threads (default: 4)")
@@ -120,8 +111,7 @@ def main():
     from frameguard.prepare import prepare
     from frameguard.train import train
     from frameguard.data import cache_features
-    from frameguard.evaluate import evaluate, robustness
-    from frameguard.ablation import ablate_temporal
+    from frameguard.evaluate import evaluate
 
     device = options.device
     if device == "auto":
@@ -169,11 +159,9 @@ def main():
         ("importing_datasets", import_data),
         ("verifying_split", check_split),
         ("preparing_faces", lambda: prepare(str(manifest), str(crops), DETECTOR, max_samples=options.max_samples,
-                                            workers=options.prep_workers,
-                                            fallback_path=YUNET if options.detector == "blazeface+yunet" else None)),
+                                            workers=options.prep_workers)),
         ("training_spatial", lambda: train(str(crops), "models/spatial.pt", "spatial", epochs=epochs,
-                                           frames_per_video=options.frames_per_video, augment=augment, sbi=options.sbi,
-                                           **common)),
+                                           frames_per_video=options.frames_per_video, augment=augment, **common)),
         ("caching_features", lambda: cache_features(str(crops), "models/spatial.pt", str(features), device=device)),
         ("training_temporal", lambda: train(str(features), "models/temporal.pt", "temporal", "models/spatial.pt",
                                             epochs=epochs, **common)),
@@ -181,12 +169,6 @@ def main():
                                                  "runs/mixed-test.json" if mixed else "runs/ffpp-test.json",
                                                  device=device, batch_size=batch)),
     ]
-    if mixed:
-        stages += [("testing_robustness", lambda: robustness(str(crops), "models/temporal.pt", "runs/robustness.json",
-                                                            device=device, amp=amp)),
-                   ("ablating_temporal", lambda: ablate_temporal(str(features), "models/temporal.pt",
-                                                                 "runs/temporal-ablation.json", device=device,
-                                                                 epochs=epochs))]
     if not mixed:
         stages.append(("evaluating_external", lambda: evaluate(str(features), "models/temporal.pt", "runs/celeb-external.json",
                                                                split="external", device=device, batch_size=batch)))
@@ -200,8 +182,7 @@ def main():
             print(f"Resuming: skipping completed stages {done}", flush=True)
 
     STATUS.parent.mkdir(exist_ok=True)
-    settings = {"protocol": "mixed" if mixed else "ffpp-deepfakes", "augment": augment, "sbi": options.sbi,
-                "detector": options.detector,
+    settings = {"protocol": "mixed" if mixed else "ffpp-deepfakes", "augment": augment,
                 "prep_workers": options.prep_workers, "device": device, "epochs_per_stage": epochs, "batch_size": batch, "max_samples": options.max_samples,
                 "frames_per_video": options.frames_per_video, "workers": options.workers, "amp": options.amp,
                 "data_dir": str(data)}
