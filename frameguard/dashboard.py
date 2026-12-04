@@ -150,13 +150,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             return self.send_json(200, snapshot())
         files = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"),
-                 "/intro-face.jpg": ("intro-face.jpg", "image/jpeg"),
+                 "/face-mesh.js": ("face-mesh.js", "text/javascript"),
                  "/style.css": ("style.css", "text/css"), "/app.js": ("app.js", "text/javascript"),
                  "/charts.js": ("charts.js", "text/javascript"), "/data.js": ("data.js", "text/javascript")}
         if path not in files:
             return self.send_json(404, {"error": "Not found"})
         filename, mime = files[path]
-        self.send_bytes(200, (ASSETS / filename).read_bytes(), mime if mime.startswith("image/") else mime + "; charset=utf-8")
+        self.send_bytes(200, (ASSETS / filename).read_bytes(), mime + "; charset=utf-8")
 
     def do_POST(self):
         if not self.allowed():

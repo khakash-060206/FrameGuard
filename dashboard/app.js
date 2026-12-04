@@ -624,13 +624,64 @@ document.querySelectorAll('[data-save-chart]').forEach(button => button.addEvent
   if (svg) download(`frameguard-${button.dataset.saveChart}.svg`, C.snapshot(svg), 'image/svg+xml');
 }));
 window.addEventListener('hashchange', route);
-// Intro: CSS plays and hides it on its own; this removes it afterwards and lets a click or key skip it.
+// Intro: CSS times it and hides it on its own; this draws the turning head, decodes the caption,
+// removes the overlay afterwards, and lets a click or key skip it.
 const intro = $('intro');
 if (intro) {
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const skip = () => intro.classList.add('skipped');
   intro.addEventListener('animationend', event => { if (event.target === intro) intro.remove(); });
   intro.addEventListener('click', skip);
   document.addEventListener('keydown', event => { if (intro.isConnected && ['Escape', 'Enter', ' '].includes(event.key)) { event.preventDefault(); skip(); } });
+  drawHead($('intro-mesh'), window.FRAMEGUARD_FACE, still);
+  const caption = $('intro-caption'), text = caption.textContent;
+  if (!still) { caption.textContent = ''; setTimeout(() => decode(caption, text, 1100), 1900); }
+}
+
+// Hollow wireframe head: rotate, project with perspective, and draw edges brighter the nearer they are.
+function drawHead(canvas, mesh, still) {
+  if (!canvas || !mesh) return;
+  const ctx = canvas.getContext('2d'), n = mesh.v.length / 3, proj = new Float32Array(n * 3), levels = 6;
+  const frame = time => {
+    if (!canvas.isConnected) return;
+    const dpr = Math.min(2, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
+    const a = still ? 0.6 : time / 1000 * Math.PI * 2 / 8, b = 0.16, size = Math.min(w, h) * 0.36;
+    const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    for (let i = 0; i < n; i++) {
+      const x = mesh.v[i * 3], y = mesh.v[i * 3 + 1], z = mesh.v[i * 3 + 2];
+      const x1 = x * ca + z * sa, z1 = -x * sa + z * ca, y2 = y * cb - z1 * sb, z2 = y * sb + z1 * cb, f = 3 / (3 - z2);
+      proj[i * 3] = w / 2 + x1 * size * f; proj[i * 3 + 1] = h / 2 - y2 * size * f; proj[i * 3 + 2] = z2;
+    }
+    // Group edges into a few brightness levels so each level is one stroke call.
+    const paths = Array.from({length: levels * 2}, () => new Path2D());
+    for (let k = 0; k < mesh.e.length; k += 2) {
+      const i = mesh.e[k], j = mesh.e[k + 1], d = (proj[i * 3 + 2] + proj[j * 3 + 2]) / 2;
+      const level = Math.max(0, Math.min(levels - 1, Math.floor((d + 0.8) / 1.6 * levels)));
+      const path = paths[level + (i >= mesh.face ? levels : 0)];
+      path.moveTo(proj[i * 3], proj[i * 3 + 1]); path.lineTo(proj[j * 3], proj[j * 3 + 1]);
+    }
+    ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = 0.8;
+    paths.forEach((path, p) => { const level = p % levels, shell = p >= levels;
+      ctx.strokeStyle = `rgba(45, 226, 255, ${((0.05 + 0.75 * (level / (levels - 1)) ** 1.5) * (shell ? 0.4 : 1)).toFixed(3)})`; ctx.stroke(path); });
+    ctx.fillStyle = 'rgba(160, 240, 255, 0.7)';
+    for (let i = 0; i < mesh.face; i += 4) if (proj[i * 3 + 2] > 0.1) ctx.fillRect(proj[i * 3] - 0.9, proj[i * 3 + 1] - 0.9, 1.8, 1.8);
+    if (!still) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+// "Decrypting" text: settled characters from the left, random glyphs ahead of them.
+function decode(el, text, ms) {
+  const glyphs = '01<>/[]{}#*+=?', start = performance.now();
+  el.classList.add('on');
+  const step = now => {
+    const shown = Math.floor(Math.min(1, (now - start) / ms) * text.length);
+    el.textContent = text.slice(0, shown) + Array.from(text.slice(shown, shown + 8), c => c === ' ' ? ' ' : glyphs[Math.floor(Math.random() * glyphs.length)]).join('');
+    if (shown < text.length && el.isConnected) requestAnimationFrame(step); else el.textContent = text;
+  };
+  requestAnimationFrame(step);
 }
 stateText = JSON.stringify(state);
 route(); render(); refresh();
