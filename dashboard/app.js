@@ -208,10 +208,11 @@ function whyLatest(runs, labels) {
     if (u) item('Better on a method it never trained on, on the same videos', dec(u.before), dec(u.after), `${last.unseen.group.replace(' (unseen method)', '')} ROC-AUC`,
       `On the ${num(u.count)} videos both ${pl} and ${LN} scored, ROC-AUC changed by ${signed(u.delta)} (95% interval ${ci(u)})${u.ci[0] > 0 ? ', so the gain is not chance' : ''}.${k ? ` On the ${num(k.count)} videos of trained methods both scored, the change is ${signed(k.delta)} (${ci(k)}): no loss where it was already strong.` : ''}`);
   }
-  item('It gives an answer more often', pct(first.scored / first.total, 0), pct(last.scored / last.total, 0), 'test videos scored',
+  const covered = [first.scored / first.total, last.scored / last.total];
+  if (covered[1] > covered[0]) item('It gives an answer more often', pct(covered[0], 0), pct(covered[1], 0), 'test videos scored',
     `${LN} scores ${num(last.scored)} of ${num(last.total)} test videos across all its datasets; ${L0} scored ${num(first.scored)} of ${num(first.total)} from one.${last.experiment?.detector === 'blazeface+yunet' ? ' A second face detector now finds the small and distant faces the first one missed.' : ''}`);
   const ff = g['FaceForensics++'];
-  $('why-caveat').textContent = `Where ${LN} is weaker: ${ff && ffOnly ? `it flags ${pct(ff.false_positive_rate)} of real FF++ videos against ${pct(first.known.temporal.false_positive_rate)} for ${L0}, because one threshold now serves three datasets, and ` : ''}${last.unseen ? `it still misses ${pct(1 - last.unseen.temporal.recall, 0)} of ${last.unseen.group.replace(' (unseen method)', '')} fakes at its threshold.` : ''}`;
+  $('why-caveat').textContent = `Where ${LN} is weaker: ${covered[1] < covered[0] ? `it scores ${pct(covered[1], 0)} of its test videos against ${pct(covered[0], 0)} for ${L0}, ` : ''}${ff && ffOnly ? `it flags ${pct(ff.false_positive_rate)} of real FF++ videos against ${pct(first.known.temporal.false_positive_rate)} for ${L0}, because one threshold now serves three datasets, and ` : ''}${last.unseen ? `it still misses ${pct(1 - last.unseen.temporal.recall, 0)} of ${last.unseen.group.replace(' (unseen method)', '')} fakes at its threshold.` : ''}`;
 }
 
 function progress() {
