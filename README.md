@@ -232,7 +232,7 @@ Windows 10 or 11. An NVIDIA GPU is optional but strongly recommended: on a lapto
 
 - installs Python 3.13 for the current user with winget if it is missing, and creates `.venv`;
 - installs a CUDA build of PyTorch if it finds an NVIDIA GPU, otherwise the CPU build, then every other package at the versions in `requirements.lock.txt`;
-- downloads the MediaPipe face detector and the ImageNet EfficientNet-B0 weights and checks their SHA-256 hashes;
+- downloads the MediaPipe and YuNet face detectors and the ImageNet EfficientNet-B0 weights and checks their SHA-256 hashes;
 - checks imports, the GPU and a model forward pass, then runs the unit tests.
 
 Options: `-Cpu` forces the CPU build, `-CudaIndex cu130` picks another CUDA wheel index (the default `cu126` needs NVIDIA driver 528 or newer), and `-SkipTests` skips the tests.
@@ -289,7 +289,7 @@ python -m frameguard evaluate data/features models/temporal.pt runs/ffpp-test.js
 python -m frameguard evaluate data/features models/temporal.pt runs/celeb-external.json --split external
 ```
 
-Add `--device cuda` to `train`, `cache-features` and `evaluate` to use the GPU. `train` also accepts `--frames-per-video`, `--workers`, `--amp` and `--sbi`, and `import-archives` accepts ZIPs or extracted folders.
+Add `--device cuda` to `train`, `cache-features` and `evaluate` to use the GPU. `train` also accepts `--frames-per-video`, `--workers`, `--amp`, `--augment` and `--sbi`; `prepare` accepts `--fallback models/face_detection_yunet_2023mar.onnx` for the YuNet fallback; and `import-archives` accepts ZIPs or extracted folders.
 
 ### Inference from the command line
 
