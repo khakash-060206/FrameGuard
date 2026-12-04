@@ -14,6 +14,9 @@ from . import UNCERTAIN_MARGIN
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "dashboard"
 INFERENCE_LOCK = threading.Lock()
+PREDICTORS = {}  # checkpoint path -> (file mtime, loaded Predictor); used only while INFERENCE_LOCK is held
+WARMED = threading.Event()  # cleared by serve() until the startup model load has finished
+WARMED.set()
 MAX_UPLOAD = 200 * 1024 * 1024
 PROTOCOL_FRAMES = 256  # frame budget for checkpoints that predate the max_samples metadata field
 
@@ -178,11 +181,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(400, {"error": "Invalid upload size"})
         if self.headers.get("Transfer-Encoding") or not 0 < length <= MAX_UPLOAD:
             return self.send_json(413, {"error": "Upload limit is 200 MB; use the CLI for larger videos."})
+        WARMED.wait()  # an upload during the startup load waits for it instead of being refused as busy
         if not INFERENCE_LOCK.acquire(blocking=False):
             return self.send_json(409, {"error": "An analysis is already running. Try again after it finishes."})
         try:
             from .infer import predict, verdict
-            from .model import load_checkpoint
             cache = ROOT / ".cache/uploads"
             cache.mkdir(parents=True, exist_ok=True)
             with tempfile.TemporaryDirectory(dir=cache) as directory:
@@ -197,9 +200,10 @@ class Handler(BaseHTTPRequestHandler):
                         stream.write(chunk)
                         remaining -= len(chunk)
                 # Same frame budget the checkpoint was trained and evaluated with, so scores are comparable.
-                frames = load_checkpoint(ROOT / "models" / checkpoint)[1].get("max_samples") or PROTOCOL_FRAMES
+                predictor = loaded_predictor(ROOT / "models" / checkpoint)
+                frames = predictor.metadata.get("max_samples") or PROTOCOL_FRAMES
                 predict(str(media), ROOT / "models" / checkpoint, ROOT / "models/blaze_face_short_range.tflite", result,
-                        max_samples=frames)
+                        max_samples=frames, predictor=predictor)
                 records = [json.loads(line) for line in result.read_text(encoding="utf-8").splitlines()]
             self.send_json(200, {"records": records, "verdict": verdict(records), "max_frames": frames,
                                  "calibrated": False})
@@ -209,6 +213,33 @@ class Handler(BaseHTTPRequestHandler):
             INFERENCE_LOCK.release()
 
 
+def loaded_predictor(checkpoint):
+    """Load a checkpoint once and keep it; reload only when the file changes. Call with INFERENCE_LOCK held."""
+    from .infer import Predictor
+    stamp = checkpoint.stat().st_mtime_ns
+    cached = PREDICTORS.get(checkpoint)
+    if cached and cached[0] == stamp:
+        return cached[1]
+    if cached:
+        cached[1].close()
+    PREDICTORS[checkpoint] = (stamp, Predictor(checkpoint, ROOT / "models/blaze_face_short_range.tflite"))
+    return PREDICTORS[checkpoint][1]
+
+
+def warm_up():
+    """Import torch and load the default checkpoint at startup, so the first upload does not wait ~10 s for it."""
+    try:
+        state = snapshot()
+        checkpoints = state["checkpoints"] if state["can_predict"] else []
+        if checkpoints:
+            with INFERENCE_LOCK:
+                loaded_predictor(ROOT / "models" / ("temporal.pt" if "temporal.pt" in checkpoints else checkpoints[0]))
+    except (ValueError, OSError, RuntimeError, ImportError, KeyError) as error:
+        print(f"Model warm-up skipped, the first upload will load it: {error}", flush=True)
+    finally:
+        WARMED.set()
+
+
 def serve(port=8765, export=False):
     path = export_snapshot()
     if export:
@@ -216,6 +247,8 @@ def serve(port=8765, export=False):
         return
     # On Windows, SO_REUSEADDR lets a second server bind the same port and silently split requests with a stale one.
     ThreadingHTTPServer.allow_reuse_address = os.name != "nt"
+    WARMED.clear()
+    threading.Thread(target=warm_up, daemon=True).start()
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         print(f"FrameGuard dashboard: http://127.0.0.1:{server.server_port}", flush=True)
         try:

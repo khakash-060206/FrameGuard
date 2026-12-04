@@ -31,6 +31,28 @@ class MLTests(unittest.TestCase):
         self.assertTrue(0 < low < 0.2 < high < 1)
         self.assertEqual(verdict([{"faces": []}])["label"], "unable_to_assess")
 
+    def test_predict_reuses_a_loaded_predictor_with_fresh_tracking(self):
+        import cv2
+        import numpy as np
+        from frameguard.infer import predict
+        from frameguard.temporal import Tracker
+
+        class Loaded:
+            tracker = cuts = "previous file"
+            closed = False
+            def assess(self, frame, timestamp=None):
+                return {"status": "assessed", "faces": []}
+            def close(self):
+                self.closed = True
+
+        loaded = Loaded()
+        with tempfile.TemporaryDirectory() as directory:
+            image = Path(directory) / "face.png"
+            cv2.imwrite(str(image), np.zeros((8, 8, 3), np.uint8))
+            predict(str(image), "unused.pt", "unused.tflite", Path(directory) / "out.jsonl", predictor=loaded)
+        self.assertIsInstance(loaded.tracker, Tracker)
+        self.assertFalse(loaded.closed)
+
     def test_augment_keeps_shape_and_type(self):
         import random
         import numpy as np

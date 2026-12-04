@@ -150,11 +150,14 @@ def verdict(records, margin=UNCERTAIN_MARGIN):
 
 
 def predict(source, checkpoint, detector_path, output, device="cpu", heatmaps=None, webcam=False, duration=30,
-            max_samples=None):
+            max_samples=None, predictor=None):
+    """Pass a loaded `predictor` to reuse it; it is reset for this file and left open."""
     output = Path(output)
     if output.exists():
         raise ValueError("Use a new output path to preserve previous predictions")
-    predictor = Predictor(checkpoint, detector_path, device)
+    owned = predictor is None
+    predictor = predictor or Predictor(checkpoint, detector_path, device)
+    predictor.tracker, predictor.cuts = Tracker(), SceneCuts()
     output.parent.mkdir(parents=True, exist_ok=True)
     try:
         with output.open("x", encoding="utf-8") as stream:
@@ -174,5 +177,6 @@ def predict(source, checkpoint, detector_path, output, device="cpu", heatmaps=No
                 finally:
                     frames.close()
     finally:
-        predictor.close()
+        if owned:
+            predictor.close()
 

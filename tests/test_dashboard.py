@@ -86,6 +86,27 @@ class DashboardTests(unittest.TestCase):
         self.assertIsNone(runs[1]['unseen'])
         self.assertEqual(runs[1]['groups']['All datasets']['roc_auc'], .9)
 
+    def test_loaded_model_is_reused_until_its_file_changes(self):
+        import os
+        from frameguard import dashboard
+
+        class Loaded:
+            def __init__(self, checkpoint, detector):
+                self.closed = False
+            def close(self):
+                self.closed = True
+
+        checkpoint = self.root / 'models/temporal.pt'
+        checkpoint.write_bytes(b'x')
+        self.addCleanup(dashboard.PREDICTORS.clear)
+        with patch('frameguard.infer.Predictor', Loaded):
+            first = dashboard.loaded_predictor(checkpoint)
+            self.assertIs(dashboard.loaded_predictor(checkpoint), first)
+            os.utime(checkpoint, ns=(1, 1))
+            second = dashboard.loaded_predictor(checkpoint)
+        self.assertIsNot(second, first)
+        self.assertTrue(first.closed)
+
     def test_partial_json_is_reported_without_crashing(self):
         (self.root / 'runs/partial.json').write_text('{')
         data = snapshot(self.root)
