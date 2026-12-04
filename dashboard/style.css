@@ -399,14 +399,15 @@ footer { max-width: 1240px; margin: 0 auto; padding: 0 24px 40px; font-size: 13p
 @keyframes grow-in { from { width: 0; opacity: 0; } }
 @keyframes draw { to { stroke-dashoffset: 0; } }
 
-/* Intro: a hollow wireframe head turns in the background, the title glitches in, the caption decodes, the site opens.
+/* Intro: a hollow wireframe head turns while a tracker scans it and flags the swapped face; the title glitches in,
+   the caption decodes, the site opens.
    It keeps its own dark palette in both themes. */
 .intro { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; cursor: pointer; overflow: hidden;
   background: radial-gradient(ellipse at 50% 45%, #0b1220 0%, #05070a 70%); animation: intro-out 0.6s ease-in 5.6s forwards; }
 .intro.skipped { animation: intro-out 0.35s ease-in forwards; }
 .intro-mesh { position: absolute; inset: 0; width: 100%; height: 100%; animation: fade-in 1.2s ease-out both; }
-.intro-stage { position: relative; display: grid; justify-items: center; gap: 18px; text-align: center; padding: 0 20px; }
-.intro-title { position: relative; margin: 0; font: 700 clamp(46px, 9vw, 104px)/1 var(--mono); color: #f3e600; letter-spacing: -0.02em;
+.intro-stage { position: relative; align-self: end; margin-bottom: clamp(28px, 8vh, 88px); display: grid; justify-items: center; gap: 18px; text-align: center; padding: 0 20px; }
+.intro-title { position: relative; margin: 0; font: 700 clamp(40px, 7.5vw, 92px)/1 var(--mono); color: #f3e600; letter-spacing: -0.02em;
   text-shadow: 0 0 22px rgba(243, 230, 0, 0.45), 0 0 2px #fff8a0; animation: glitch-in 1s steps(1, end) 1s both; }
 .intro-title::before, .intro-title::after { content: attr(data-text); position: absolute; inset: 0; opacity: 0; text-shadow: none; }
 .intro-title::before { color: #ff2a6d; animation: slice-a 1.3s steps(1, end) 1s both; }

@@ -638,35 +638,78 @@ if (intro) {
   if (!still) { caption.textContent = ''; setTimeout(() => decode(caption, text, 1100), 1900); }
 }
 
-// Hollow wireframe head: rotate, project with perspective, and draw edges brighter the nearer they are.
+// Hollow wireframe head acted out as a detection: a tracker locks on, a scan sweeps down, the swapped
+// inner face and its blend seam show up in magenta behind the scan line, then the verdict and a glitch.
 function drawHead(canvas, mesh, still) {
   if (!canvas || !mesh) return;
   const ctx = canvas.getContext('2d'), n = mesh.v.length / 3, proj = new Float32Array(n * 3), levels = 6;
+  const swap = new Uint8Array(n); mesh.swap.forEach(i => { swap[i] = 1; });
+  const font = getComputedStyle(document.documentElement).getPropertyValue('--mono').trim() || 'monospace';
+  const cyan = '45, 226, 255', pink = '255, 42, 109';
+  let start;
   const frame = time => {
     if (!canvas.isConnected) return;
+    start ??= time;
+    const t = still ? 6 : (time - start) / 1000;
     const dpr = Math.min(2, devicePixelRatio || 1), w = canvas.clientWidth, h = canvas.clientHeight;
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
-    const a = still ? 0.6 : time / 1000 * Math.PI * 2 / 8, b = 0.16, size = Math.min(w, h) * 0.36;
+    // One slow turn that keeps the face in view for the whole intro.
+    const a = still ? 0.45 : -1 + t * 0.36, b = 0.16, size = Math.min(w * 0.42, h * 0.25), cx = w / 2, cy = h * 0.37;
     const ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
     for (let i = 0; i < n; i++) {
       const x = mesh.v[i * 3], y = mesh.v[i * 3 + 1], z = mesh.v[i * 3 + 2];
       const x1 = x * ca + z * sa, z1 = -x * sa + z * ca, y2 = y * cb - z1 * sb, z2 = y * sb + z1 * cb, f = 3 / (3 - z2);
-      proj[i * 3] = w / 2 + x1 * size * f; proj[i * 3 + 1] = h / 2 - y2 * size * f; proj[i * 3 + 2] = z2;
+      const px = cx + x1 * size * f, py = cy - y2 * size * f;
+      proj[i * 3] = px; proj[i * 3 + 1] = py; proj[i * 3 + 2] = z2;
+      if (i < mesh.face) { left = Math.min(left, px); right = Math.max(right, px); top = Math.min(top, py); bottom = Math.max(bottom, py); }
     }
-    // Group edges into a few brightness levels so each level is one stroke call.
-    const paths = Array.from({length: levels * 2}, () => new Path2D());
+    left -= 14; right += 14; top -= 14; bottom += 14;
+    const scan = Math.max(0, Math.min(1, (t - 1.2) / 2)), scanY = top + scan * (bottom - top), verdict = t >= 3.3;
+    const tick = Math.floor(t * 12), burst = verdict && !still && tick % 9 < 1, dx = burst ? (tick % 2 ? 7 : -7) : 0;
+    // Edges by kind (0 back shell, 1 face, 2 swapped face, 3 blend seam) and depth level, one stroke call each.
+    const paths = Array.from({length: levels * 4}, () => new Path2D());
     for (let k = 0; k < mesh.e.length; k += 2) {
       const i = mesh.e[k], j = mesh.e[k + 1], d = (proj[i * 3 + 2] + proj[j * 3 + 2]) / 2;
       const level = Math.max(0, Math.min(levels - 1, Math.floor((d + 0.8) / 1.6 * levels)));
-      const path = paths[level + (i >= mesh.face ? levels : 0)];
-      path.moveTo(proj[i * 3], proj[i * 3 + 1]); path.lineTo(proj[j * 3], proj[j * 3 + 1]);
+      const revealed = (proj[i * 3 + 1] + proj[j * 3 + 1]) / 2 < scanY, inner = swap[i] + swap[j];
+      const kind = i >= mesh.face ? 0 : !revealed || !inner ? 1 : inner === 2 ? 2 : 3;
+      paths[kind * levels + level].moveTo(proj[i * 3], proj[i * 3 + 1]); paths[kind * levels + level].lineTo(proj[j * 3], proj[j * 3 + 1]);
     }
-    ctx.globalCompositeOperation = 'lighter'; ctx.lineWidth = 0.8;
-    paths.forEach((path, p) => { const level = p % levels, shell = p >= levels;
-      ctx.strokeStyle = `rgba(45, 226, 255, ${((0.05 + 0.75 * (level / (levels - 1)) ** 1.5) * (shell ? 0.4 : 1)).toFixed(3)})`; ctx.stroke(path); });
+    ctx.globalCompositeOperation = 'lighter';
+    const stroke = (kind, color, gain, width, shift = 0) => {
+      ctx.lineWidth = width; ctx.translate(shift, 0);
+      for (let level = 0; level < levels; level++) {
+        ctx.strokeStyle = `rgba(${color}, ${((0.05 + 0.75 * (level / (levels - 1)) ** 1.5) * gain).toFixed(3)})`; ctx.stroke(paths[kind * levels + level]);
+      }
+      ctx.translate(-shift, 0);
+    };
+    stroke(0, cyan, 0.4, 0.8); stroke(1, cyan, 1, 0.8);
+    if (burst) { stroke(2, cyan, 0.6, 0.8, -dx); stroke(3, cyan, 0.6, 1.4, -dx); }
+    stroke(2, pink, 1, 0.8, dx); stroke(3, pink, verdict ? 2.4 : 1.6, 1.4, dx);
     ctx.fillStyle = 'rgba(160, 240, 255, 0.7)';
     for (let i = 0; i < mesh.face; i += 4) if (proj[i * 3 + 2] > 0.1) ctx.fillRect(proj[i * 3] - 0.9, proj[i * 3 + 1] - 0.9, 1.8, 1.8);
+    ctx.globalCompositeOperation = 'source-over';
+    if (t >= 0.6) {
+      // Tracker: corner brackets that snap in from slightly larger, a scan line, a progress bar and the verdict.
+      const grow = Math.max(0, 1 - (t - 0.6) / 0.25) * 18, color = verdict ? pink : cyan;
+      const x0 = left - grow, y0 = top - grow, x1 = right + grow, y1 = bottom + grow, arm = Math.min(x1 - x0, y1 - y0) * 0.14;
+      ctx.strokeStyle = `rgb(${color})`; ctx.lineWidth = 1.6; ctx.beginPath();
+      for (const [x, y, sx, sy] of [[x0, y0, 1, 1], [x1, y0, -1, 1], [x0, y1, 1, -1], [x1, y1, -1, -1]]) { ctx.moveTo(x + sx * arm, y); ctx.lineTo(x, y); ctx.lineTo(x, y + sy * arm); }
+      ctx.stroke();
+      if (verdict && t < 3.7) { ctx.fillStyle = `rgba(${pink}, ${(0.16 * (1 - (t - 3.3) / 0.4)).toFixed(3)})`; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); }
+      if (scan > 0 && scan < 1) {
+        const glow = ctx.createLinearGradient(0, scanY - 26, 0, scanY);
+        glow.addColorStop(0, `rgba(${cyan}, 0)`); glow.addColorStop(1, `rgba(${cyan}, 0.22)`);
+        ctx.fillStyle = glow; ctx.fillRect(x0, scanY - 26, x1 - x0, 26); ctx.fillStyle = `rgb(${cyan})`; ctx.fillRect(x0, scanY, x1 - x0, 1.5);
+      }
+      ctx.font = `600 12px ${font}`; ctx.textBaseline = 'bottom'; ctx.fillStyle = `rgb(${color})`;
+      ctx.textAlign = 'left'; ctx.fillText('FACE_01', x0, y0 - 8);
+      ctx.textAlign = 'right'; ctx.fillText(verdict ? 'DEEPFAKE' : scan > 0 ? `SCANNING ${Math.round(scan * 100)}%` : 'TRACKING', x1, y0 - 8);
+      ctx.fillStyle = `rgba(${color}, 0.25)`; ctx.fillRect(x0, y1 + 8, x1 - x0, 3); ctx.fillStyle = `rgb(${color})`; ctx.fillRect(x0, y1 + 8, (x1 - x0) * scan, 3);
+      if (verdict) { ctx.textBaseline = 'top'; ctx.textAlign = 'left'; ctx.fillText('blend boundary found', x0, y1 + 18); }
+    }
     if (!still) requestAnimationFrame(frame);
   };
   requestAnimationFrame(frame);
