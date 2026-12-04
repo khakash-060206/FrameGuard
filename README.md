@@ -93,9 +93,10 @@ python -m frameguard dashboard          # http://127.0.0.1:8765
 python -m frameguard dashboard --export # offline snapshot in dashboard/index.html
 ```
 
-The dashboard needs only the Python standard library, works in light and dark themes, and refreshes every 15 seconds. It has five pages:
+The dashboard needs only the Python standard library, works in light and dark themes, and refreshes every 15 seconds. It has six pages:
 
 - **Summary:** each test group's ROC-AUC plotted between chance (0.5) and perfect (1.0), with 95% bootstrap intervals; how accurate the model is when it gives a verdict; whether the LSTM helps; the run's settings.
+- **Progress:** every saved run (archived under `runs/archive/run*/`, plus the current one) side by side: why the newest run is the best on like-for-like comparisons and where it is weaker, ROC-AUC on fakes like the training ones and on fakes it never saw (95% intervals), a run-by-run table, and learning curves.
 - **Test results:**
   - Accuracy, balanced accuracy, precision, recall, specificity, F1 and Matthews correlation.
   - ROC-AUC with a 95% bootstrap interval, average precision, false-positive rate, Brier score, log loss and expected calibration error, for both models side by side.
@@ -104,11 +105,13 @@ The dashboard needs only the Python standard library, works in light and dark th
   - Every test group in one table, the most confident mistakes, and a searchable list of every video.
 - **Training:** loss, validation ROC-AUC and precision/recall/F1 per epoch with the selected checkpoint marked; the epoch log; run settings.
 - **Data:** split sizes per dataset and class, the split protocol and the data sources.
-- **Try it:** analyse your own image or video (below).
+- **Try it:** analyse your own image or video, or score one file with every saved run (below).
 
 Every chart has a table view and an SVG download, and the whole state exports as JSON. When no results exist, the charts stay empty; it never shows placeholder metrics.
 
 **Analyse media** unlocks once trained weights exist. Upload a JPG, PNG or MP4 and it returns a verdict scored exactly like the evaluation: the mean of every LSTM window score over the same number of sampled frames the model was evaluated with (64 frames, about 8 s, for the current model), compared with the validation-selected threshold. It also shows per-face scores and a timeline of window scores against the threshold. Scores within ±1.5 log-odds of the threshold get an **Uncertain** verdict instead of a forced call. On the Run 3 test set that flags 6.5% of videos, which were right only 71.0% of the time; accuracy on the remaining videos rises from 96.2% to 97.9%. On held-out videos, the dashboard's scores match the evaluation report's scores exactly.
+
+**Compare every run on this file** scores the same upload with each saved run's own model, frame budget and threshold. When the file is named after a test video (`Deepfakes_009_027.mp4` for `Deepfakes/009_027`), the table also shows the known answer, whether each run got it right, and the score that run gave the video in its saved test report. The server keeps each model loaded after first use and loads the current one at startup, so an image takes about 0.15 s; a video takes a few seconds per run, longer for Run 1, which reads up to 256 frames.
 
 ## Run it
 
@@ -245,7 +248,7 @@ Each JSONL record holds per-face boxes, scores, threshold, mode (`spatial` or `t
 ### Tests
 
 ```powershell
-python -m unittest discover -s tests -v   # 50 tests
+python -m unittest discover -s tests -v   # 53 tests
 node tests/test_charts.cjs                # dashboard chart maths
 ```
 
@@ -281,7 +284,7 @@ tests/           unit tests (Python + Node)
 |---|---|
 | Data import, manifests, leakage checks | ✅ Done |
 | Face detection, tracking, cropping | ✅ Done (280,374 crops) |
-| Code, CLI, dashboard, tests | ✅ Done (50/50 tests passing) |
+| Code, CLI, dashboard, tests | ✅ Done (53/53 tests passing) |
 | Run 1: FF++ Deepfakes only, Celeb-DF as unseen dataset | ✅ Done (archived) |
 | Run 2: mixed datasets (FF++ 4 methods + Celeb-DF + DFDC, augmentation, unseen FaceShifter test) | ✅ Done (archived) |
 | Run 3: Run 2 + self-blended images + YuNet fallback, with single-image, robustness and temporal-ablation results | ✅ Done (**current model**), third attempt |

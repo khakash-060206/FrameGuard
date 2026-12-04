@@ -106,7 +106,7 @@ function summary() {
     ? `Gets ${pct(km.accuracy, 0)} of test videos right on deepfake methods it learned, but catches only ${pct(um.recall, 0)} of fakes from a method it never saw.`
     : km ? `Gets ${pct(km.accuracy, 0)} of held-out test videos right.` : 'Results are saved but incomplete.';
   const datasets = [...new Set((main.report.temporal_predictions || []).map(p => p.dataset))];
-  $('lede').textContent = `CNN + LSTM, scored per video on ${num(km?.count)} held-out test videos from ${datasets.join(', ').replace(/, ([^,]*)$/, ' and $1')}. Thresholds were chosen on validation data only; no test video, source video or person was seen in training.`;
+  $('lede').textContent = `CNN + LSTM, scored per video on ${num(km?.count)} held-out test videos from ${datasets.join(', ').replace(/, ([^,]*)$/, ' and $1')}. Thresholds were chosen on validation data only. No test video, and no video it was made from, was seen in training; Celeb-DF also keeps its people apart, but FF++ and DFDC have no identity labels.`;
 
   // The ruler: every group's ROC-AUC on a 0.5 (chance) to 1.0 scale, both models, bootstrap interval for the LSTM.
   rulerScale($('ruler'), 'Test group');
