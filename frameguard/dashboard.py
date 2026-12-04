@@ -18,6 +18,54 @@ MAX_UPLOAD = 200 * 1024 * 1024
 PROTOCOL_FRAMES = 256  # frame budget for checkpoints that predate the max_samples metadata field
 
 
+def run_history(root, read, current_reports, current_experiment, current_histories):
+    """One compact entry per training run, oldest first: archived runs (runs/archive/run*/), then the current one."""
+    def in_group(prediction, group):
+        return group in prediction.get("domains", [prediction.get("dataset")])
+
+    def summarise(report, group):
+        metrics = report["metrics"].get("temporal", {}).get(group, {})
+        return {"group": group, "external": report.get("split") == "external",
+                "temporal": {k: metrics.get(k) for k in ("count", "roc_auc", "accuracy", "f1", "recall", "false_positive_rate")},
+                "spatial_auc": report["metrics"].get("spatial", {}).get(group, {}).get("roc_auc"),
+                "predictions": [[p["label"], p["score"], f'{p.get("dataset")}|{p.get("video_id")}']
+                                for p in report["temporal_predictions"] if in_group(p, group)]}
+
+    runs = []
+    archived = [p for p in sorted((root / "runs/archive").glob("run*")) if p.is_dir()]
+    for folder in archived + [root]:
+        if folder == root:  # already read by snapshot(); reading again would repeat its warnings
+            reports, experiment, history_files = current_reports, current_experiment, current_histories
+        else:
+            reports = [r for r in (read(p) for p in sorted((folder / "runs").glob("*.json")) if not p.name.endswith(".history.json"))
+                       if isinstance(r, dict) and "metrics" in r and "temporal_predictions" in r]
+            status = folder / "runs/experiment-status.json"
+            experiment = read(status) if status.is_file() else None
+            history_files = [{"name": p.name, "epochs": read(p)} for p in sorted((folder / "models").glob("*.history.json"))]
+        tests = [r for r in reports if r.get("split") != "external"]
+        if not tests:
+            continue
+        test = tests[0]
+        groups = list(test["metrics"].get("temporal", {}))
+        if not groups:
+            continue
+        known = "All datasets" if "All datasets" in groups else groups[0]
+        unseen = [(test, g) for g in groups if "unseen" in g] + [(r, g) for r in reports if r.get("split") == "external"
+                                                                 for g in r["metrics"].get("temporal", {})]
+        histories = {h["name"].split(".")[0]: [e.get("validation", {}).get("roc_auc") for e in h["epochs"]]
+                     for h in history_files if isinstance(h["epochs"], list)}
+        runs.append({"name": "current" if folder == root else folder.name,
+                     "experiment": experiment,
+                     "scored": len(test["temporal_predictions"]),
+                     "total": len(test["temporal_predictions"]) + len(test.get("unassessed", [])),
+                     "known": summarise(test, known),
+                     "unseen": summarise(*unseen[0]) if unseen else None,
+                     "groups": {g: {k: m.get(k) for k in ("count", "roc_auc", "accuracy", "recall", "false_positive_rate")}
+                                for g, m in test["metrics"].get("temporal", {}).items()},
+                     "histories": histories})
+    return runs
+
+
 def snapshot(root=ROOT):
     root = Path(root)
     warnings = []
@@ -52,6 +100,8 @@ def snapshot(root=ROOT):
         prepared_path = root / "data/crops/index.json"
         prepared = read(prepared_path) if prepared_path.is_file() else None
         prepared_count = len(prepared.get("videos", [])) if isinstance(prepared, dict) else 0
+    extras = {key: read(root / "runs" / name) if (root / "runs" / name).is_file() else None
+              for key, name in (("robustness", "robustness.json"), ("ablation", "temporal-ablation.json"))}
     experiment_path = root / "runs/experiment-status.json"
     experiment = read(experiment_path) if experiment_path.is_file() else None
     dependencies = {name: importlib.util.find_spec(name) is not None for name in ("torch", "torchvision", "numpy", "cv2", "mediapipe", "sklearn")}
@@ -62,7 +112,7 @@ def snapshot(root=ROOT):
             "prepared_videos": prepared_count,
             "dependencies": dependencies, "checkpoints": checkpoints, "detector": detector,
             "can_predict": bool(checkpoints and detector and all(dependencies.values())),
-            "uncertain_margin": UNCERTAIN_MARGIN}
+            "uncertain_margin": UNCERTAIN_MARGIN, "runs": run_history(root, read, [r["report"] for r in reports], experiment, histories), **extras}
 
 
 def export_snapshot(root=ROOT):
@@ -100,6 +150,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/state":
             return self.send_json(200, snapshot())
         files = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"),
+                 "/face-mesh.js": ("face-mesh.js", "text/javascript"),
                  "/style.css": ("style.css", "text/css"), "/app.js": ("app.js", "text/javascript"),
                  "/charts.js": ("charts.js", "text/javascript"), "/data.js": ("data.js", "text/javascript")}
         if path not in files:

@@ -65,6 +65,27 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(data['histories'][0]['epochs'][0]['epoch'], 1)
         self.assertEqual(data['inventory']['selected_videos'], 10)
 
+    def test_archived_and_current_runs_are_listed_oldest_first(self):
+        def report(group, split='test', preds=()):
+            return {'split': split, 'metrics': {'temporal': {group: {'count': len(preds), 'roc_auc': .9}}},
+                    'temporal_predictions': list(preds), 'unassessed': [{'video_id': 'x'}]}
+        old = self.root / 'runs/archive/run1-old'
+        (old / 'runs').mkdir(parents=True)
+        (old / 'models').mkdir()
+        (old / 'runs/test.json').write_text(json.dumps(report('FF++', preds=[{'dataset': 'FF++', 'label': 1, 'score': .8}])))
+        (old / 'runs/celeb.json').write_text(json.dumps(report('Celeb', 'external')))
+        (old / 'models/spatial.history.json').write_text('[{"epoch": 1, "validation": {"roc_auc": 0.7}}]')
+        (self.root / 'runs/archive/run2-failed').mkdir()  # no reports: skipped
+        (self.root / 'runs/mixed.json').write_text(json.dumps(report('All datasets')))
+        runs = snapshot(self.root)['runs']
+        self.assertEqual([r['name'] for r in runs], ['run1-old', 'current'])
+        self.assertEqual((runs[0]['scored'], runs[0]['total']), (1, 2))
+        self.assertEqual(runs[0]['known']['predictions'], [[1, .8, 'FF++|None']])
+        self.assertTrue(runs[0]['unseen']['external'])
+        self.assertEqual(runs[0]['histories'], {'spatial': [.7]})
+        self.assertIsNone(runs[1]['unseen'])
+        self.assertEqual(runs[1]['groups']['All datasets']['roc_auc'], .9)
+
     def test_partial_json_is_reported_without_crashing(self):
         (self.root / 'runs/partial.json').write_text('{')
         data = snapshot(self.root)

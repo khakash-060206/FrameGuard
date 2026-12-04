@@ -5,15 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>FrameGuard results</title>
   <link rel="stylesheet" href="style.css">
-  <script src="data.js" defer></script><script src="charts.js" defer></script><script src="app.js" defer></script>
+  <script src="data.js" defer></script><script src="face-mesh.js" defer></script><script src="charts.js" defer></script><script src="app.js" defer></script>
 </head>
 <body>
+  <div id="intro" class="intro">
+    <canvas id="intro-mesh" class="intro-mesh" aria-hidden="true"></canvas>
+    <div class="intro-stage" aria-hidden="true">
+      <p class="intro-title" data-text="FrameGuard">FrameGuard</p>
+      <p id="intro-caption" class="intro-caption">Real-Time Synthetic Media &amp; Deepfake Firewall</p>
+    </div>
+    <button id="intro-skip" class="intro-skip" type="button">Skip intro</button>
+  </div>
   <a class="skip" href="#main">Skip to content</a>
   <header class="masthead">
     <div class="masthead-inner">
       <a class="wordmark" href="#summary"><strong>FrameGuard</strong><span>Deepfake detector: experiment record</span></a>
       <nav class="tabs" aria-label="Sections">
         <a href="#summary" data-page="summary">Summary</a>
+        <a href="#progress" data-page="progress">Progress</a>
         <a href="#results" data-page="results">Test results</a>
         <a href="#training" data-page="training">Training</a>
         <a href="#data" data-page="data">Data</a>
@@ -51,6 +60,52 @@
       </div>
     </section>
 
+    <!-- Progress across runs -->
+    <section id="progress" class="page" hidden aria-labelledby="progress-title">
+      <h1 id="progress-title">No training runs saved yet.</h1>
+      <p id="progress-lede" class="lede"></p>
+
+      <div class="section">
+        <div class="section-head">
+          <h2 id="why-title">Why the latest run is the best model</h2>
+          <p>Some of its headline numbers are lower than Run 1's because its test is far harder. These comparisons put the runs on equal terms.</p>
+        </div>
+        <div class="sheet"><ol id="why-list" class="evidence"></ol><p id="why-caveat" class="caveat"></p></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <h2>Fakes like the ones it trained on</h2>
+          <p>CNN + LSTM ROC-AUC on each run's own held-out test videos. The bar around each blue dot is a 95% bootstrap interval.</p>
+        </div>
+        <div class="sheet"><div id="progress-known" class="ruler"></div><div id="progress-key" class="key"></div></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">
+          <h2>Fakes it never saw</h2>
+          <p id="progress-unseen-note">Each run's test of fakes made in a way that was kept out of its training.</p>
+        </div>
+        <div class="sheet"><div id="progress-unseen" class="ruler"></div></div>
+      </div>
+
+      <div class="section sheet">
+        <div class="section-head"><h2>Run by run</h2><p>CNN + LSTM, per video, at each run's validation-selected threshold.</p></div>
+        <div id="progress-table" class="table-wrap"></div>
+      </div>
+
+      <div class="section grid-2">
+        <div class="sheet chart-sheet">
+          <div class="chart-head"><div><h2>Learning curve: CNN</h2><p>Validation ROC-AUC per epoch. Each run validates on its own split.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="progress-cnn-chart" type="button">SVG</button></div></div>
+          <div id="progress-cnn-chart" class="chart"></div>
+        </div>
+        <div class="sheet chart-sheet">
+          <div class="chart-head"><div><h2>Learning curve: LSTM</h2><p>Validation ROC-AUC per epoch, trained on the frozen CNN's features.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="progress-lstm-chart" type="button">SVG</button></div></div>
+          <div id="progress-lstm-chart" class="chart"></div>
+        </div>
+      </div>
+    </section>
+
     <!-- Test results -->
     <section id="results" class="page" hidden aria-label="Test results">
       <div class="filters">
@@ -67,14 +122,28 @@
           <div class="section-head"><h2>All metrics</h2><p>Both models on the same videos and windows.</p></div>
           <div id="metric-table" class="table-wrap"></div>
         </div>
-        <div class="sheet">
-          <div class="section-head"><h2>Confusion matrix</h2><span id="threshold" class="tag"></span></div>
-          <div id="confusion"></div>
-          <p class="note">Rows are the true class, columns the prediction, at the threshold chosen on validation data.</p>
+        <div class="stack">
+          <div class="sheet">
+            <div class="section-head"><h2>Confusion matrix</h2><span id="threshold" class="tag"></span></div>
+            <div id="confusion"></div>
+            <p class="note">Rows are the true class, columns the prediction, at the threshold chosen on validation data.</p>
+          </div>
+          <div class="sheet">
+            <div class="section-head"><h2>Does the LSTM help?</h2><p>Paired per video, same group.</p></div>
+            <div id="pair"></div>
+            <p id="pair-verdict" class="pair-verdict"></p>
+          </div>
         </div>
       </div>
 
-      <div class="section grid-2">
+      <div class="section sheet">
+        <div class="section-head"><h2>Every test group</h2><p>Same model and threshold across all groups. Unseen methods were never used in training.</p></div>
+        <div id="group-table" class="table-wrap"></div>
+      </div>
+
+      <h2 class="band-title">Ranking and threshold</h2>
+
+      <div class="grid-2">
         <div class="sheet chart-sheet">
           <div class="chart-head"><div><h2>ROC curve</h2><p>True-positive rate against false-positive rate. The dashed line is chance.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="roc-chart" type="button">SVG</button></div></div>
           <div id="roc-chart" class="chart"></div>
@@ -91,23 +160,29 @@
           <div class="chart-head"><div><h2>Score separation</h2><p>How real and manipulated videos are scored, with the threshold and uncertain band.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="dist-chart" type="button">SVG</button></div></div>
           <div id="dist-chart" class="chart"></div>
         </div>
+      </div>
+
+      <h2 class="band-title">Reliability</h2>
+      <div class="grid-2">
         <div class="sheet chart-sheet">
           <div class="chart-head"><div><h2>Calibration</h2><p id="calib-note">Share of videos that are manipulated, per score bin. On the diagonal, a score of 0.8 would mean 80% are fake.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="calib-chart" type="button">SVG</button></div></div>
           <div id="calib-chart" class="chart"></div>
         </div>
-        <div class="sheet">
-          <div class="section-head"><h2>Does the LSTM help?</h2><p>Paired per video, same group.</p></div>
-          <div id="pair"></div>
-          <p id="pair-verdict" class="pair-verdict"></p>
+        <div class="sheet chart-sheet">
+          <div class="chart-head"><div><h2>Robustness to quality loss</h2><p id="robust-note">ROC-AUC after re-compressing or shrinking the test faces.</p></div><div class="chart-tools"><button class="icon-button" data-save-chart="robust-chart" type="button">SVG</button></div></div>
+          <div id="robust-chart" class="chart"></div>
         </div>
       </div>
 
       <div class="section sheet">
-        <div class="section-head"><h2>Every test group</h2><p>Same model and threshold across all groups. Unseen methods were never used in training.</p></div>
-        <div id="group-table" class="table-wrap"></div>
+        <div class="section-head"><h2>Single images</h2><p>Each face crop scored on its own by the CNN, as an uploaded photo would be.</p></div>
+        <div id="image-tiles" class="tiles"></div>
+        <p id="image-note" class="note"></p>
       </div>
 
-      <div class="section sheet">
+      <h2 class="band-title">Individual videos</h2>
+
+      <div class="sheet">
         <div class="section-head"><h2>Most confident mistakes</h2><p>The six missed fakes and six false alarms with the most extreme scores.</p></div>
         <div id="errors-table" class="table-wrap"></div>
       </div>
@@ -149,6 +224,10 @@
       <div class="section grid-2">
         <div class="sheet"><div class="section-head"><h2>Epoch log</h2></div><div id="epoch-table" class="table-wrap"></div></div>
         <div class="sheet"><div class="section-head"><h2>Run settings</h2></div><div id="model-card"></div></div>
+      </div>
+      <div class="section sheet">
+        <div class="section-head"><h2>Window length and cell type</h2><p id="ablation-note">Recurrent heads retrained on the same cached CNN features, three seeds each.</p></div>
+        <div id="ablation-table" class="table-wrap"></div>
       </div>
     </section>
 
