@@ -116,6 +116,12 @@ class TemporalTests(unittest.TestCase):
         self.assertEqual(windows, [list(range(1, 17)), list(range(5, 21)), list(range(9, 25))])
         self.assertEqual(len(track.items), 16)
 
+    def test_window_length_is_configurable(self):
+        timestamps = [index / 8 for index in range(16)]
+        self.assertEqual(list(window_starts(timestamps, window=8, stride=4)), [0, 4, 8])
+        self.assertEqual(list(window_starts(timestamps, window=32, stride=4)), [])
+        self.assertEqual(list(window_starts(timestamps)), [0])
+
     def test_gap_restarts_window(self):
         track = Track((0, 0, 10, 10), 0)
         for index in range(15):

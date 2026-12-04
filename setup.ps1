@@ -42,7 +42,10 @@ $Assets = @(
        Sha256 = "B4578F35940BF5A1A655214A1CCE5CAB13EBA73C1297CD78E1A04C2380B0152F" },
     @{ Url = "https://download.pytorch.org/models/efficientnet_b0_rwightman-7f5810bc.pth"
        Path = ".cache/torch/hub/checkpoints/efficientnet_b0_rwightman-7f5810bc.pth"
-       Sha256 = "7F5810BC96DEF8F7552D5B7E68D53C4786F81167D28291B21C0D90E1FCA14934" }
+       Sha256 = "7F5810BC96DEF8F7552D5B7E68D53C4786F81167D28291B21C0D90E1FCA14934" },
+    @{ Url = "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/face_detection_yunet_2023mar.onnx"
+       Path = "models/face_detection_yunet_2023mar.onnx"
+       Sha256 = "8F2383E4DD3CFBB4553EA8718107FC0423210DC964F9F4280604804ED2552FA4" }
 )
 
 function Write-Step($text) { Write-Host "`n==> $text" -ForegroundColor Cyan }

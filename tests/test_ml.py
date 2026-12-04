@@ -55,6 +55,39 @@ class MLTests(unittest.TestCase):
         self.assertEqual(domains[2], ["FF++ FaceShifter (unseen method)"])
         self.assertEqual(domains[3], ["DFDC", "All datasets"])
 
+    def test_self_blend_changes_face_not_border(self):
+        import random
+        import numpy as np
+        from frameguard.data import self_blend
+        rng = np.random.default_rng(1)
+        crop = (rng.random((224, 224, 3)) * 255).astype(np.uint8)
+        out = self_blend(crop, random.Random(4))
+        self.assertEqual((out.shape, out.dtype), ((224, 224, 3), np.uint8))
+        change = np.abs(out.astype(int) - crop.astype(int))
+        self.assertLess(change[:10, :10].mean(), 1)        # corners lie outside the blend mask
+        self.assertGreater(change[100:124, 100:124].mean(), 2)  # the face centre is blended
+        self.assertTrue(np.array_equal(out, self_blend(crop, random.Random(4))))
+
+    def test_degrade_keeps_shape_and_loses_detail(self):
+        import cv2
+        import numpy as np
+        from frameguard.evaluate import ROBUSTNESS_CONDITIONS, degrade
+        crop = (np.indices((224, 224)).sum(0) % 2 * 255).astype(np.uint8)[..., None].repeat(3, 2)  # fine checkerboard
+        sharpness = lambda image: cv2.Laplacian(cv2.cvtColor(image, cv2.COLOR_RGB2GRAY), cv2.CV_64F).var()
+        for _, kind, level in ROBUSTNESS_CONDITIONS:
+            out = degrade(crop, kind, level)
+            self.assertEqual((out.shape, out.dtype), ((224, 224, 3), np.uint8))
+        self.assertTrue(np.array_equal(degrade(crop, "none", None), crop))
+        self.assertLess(sharpness(degrade(crop, "scale", 0.25)), sharpness(crop) / 10)
+        self.assertLess(sharpness(degrade(crop, "jpeg", 15)), sharpness(crop))
+
+    @unittest.skipUnless(Path("models/blaze_face_short_range.tflite").is_file(), "face detector asset not downloaded")
+    def test_missing_yunet_fallback_is_reported(self):
+        from frameguard.media import FaceDetector, detector_name
+        with self.assertRaisesRegex(ValueError, "YuNet"):
+            FaceDetector("models/blaze_face_short_range.tflite", "models/missing-yunet.onnx")
+        self.assertEqual((detector_name(), detector_name("y.onnx")), ("blazeface", "blazeface+yunet"))
+
     def test_rgb_preprocessing(self):
         import numpy as np
         from frameguard.media import normalise
@@ -154,6 +187,31 @@ class MLTests(unittest.TestCase):
             self.assertEqual(len(result["temporal_predictions"]), 2)
             self.assertEqual(result["unassessed"], [])
             self.assertIn("curves", result)
+            image = result["image_level"]
+            self.assertEqual(image["metrics"]["synthetic-test-fixture"]["frames"], 32)
+            self.assertEqual(image["metrics"]["synthetic-test-fixture"]["site_threshold"]["roc_auc"], 1.0)
+            self.assertIn("frame_threshold", image["metrics"]["synthetic-test-fixture"])
+            # The same fixture as prepared face crops: robustness re-scores degraded crops, SBI relabels real crops.
+            from frameguard.data import Samples
+            from frameguard.evaluate import robustness
+            from frameguard.ablation import ablate_temporal
+            crops = root / "crops"
+            crops.mkdir()
+            crop_rows = []
+            for row in rows:
+                np.save(crops / f"{row['video_id']}.crops.npy", np.full((16, 224, 224, 3), 60 + 120 * row["label"], np.uint8))
+                np.savez_compressed(crops / row["file"], timestamps=np.arange(16) / 8, tracks=np.zeros(16, dtype=np.int64))
+                crop_rows.append({**row, "crops_file": f"{row['video_id']}.crops.npy", "frames": 16})
+            (crops / "index.json").write_text(json.dumps({**index, "videos": crop_rows}), encoding="utf-8")
+            robustness(crops, checkpoint, root / "robustness.json")
+            conditions = json.loads((root / "robustness.json").read_text())["conditions"]
+            self.assertEqual([c["name"] for c in conditions][:2], ["Original", "JPEG quality 75"])
+            self.assertIn("synthetic-test-fixture", conditions[0]["metrics"]["temporal"])
+            self.assertEqual({Samples(crops, "train", sbi=1.0)[i][1].item() for i in range(32)}, {1.0})
+            self.assertEqual({Samples(crops, "train")[i][1].item() for i in range(16)}, {0.0})
+            ablation = ablate_temporal(root, checkpoint, root / "ablation.json", windows=(8, 16), seeds=(0,), epochs=1)
+            self.assertEqual([(v["cell"], v["window"]) for v in ablation["variants"]], [("lstm", 8), ("lstm", 16), ("gru", 8), ("gru", 16)])
+            self.assertIn(ablation["selected"]["window"], (8, 16))
             history = json.loads(checkpoint.with_suffix('.history.json').read_text())
             self.assertIn('validation_loss', history[0])
             self.assertIn('training_accuracy', history[0])
@@ -190,6 +248,81 @@ class MLTests(unittest.TestCase):
         self.assertFalse(use_amp("cuda", False))
         with self.assertRaises(ValueError):
             use_amp("cpu", True)
+
+    def fake_preparation(self, root):
+        """Seven one-face 'videos' (the third has none) with a stand-in detector; returns the manifest path."""
+        import csv
+        from unittest import mock
+        import numpy as np
+        from frameguard.manifest import FIELDS
+        with open(root / "manifest.csv", "w", newline="", encoding="utf-8") as stream:
+            writer = csv.DictWriter(stream, FIELDS)
+            writer.writeheader()
+            for i in range(7):
+                (root / f"{i}.mp4").write_bytes(b"x")
+                writer.writerow(dict(path=f"{i}.mp4", dataset="synthetic-test-fixture", video_id=str(i), source_ids=str(i),
+                                     identity_ids="", label=i % 2, split="train"))
+
+        def frames(path, max_samples):
+            rng = np.random.default_rng(int(Path(path).stem))
+            for i in range(16 + int(Path(path).stem)):
+                yield i / 8 + 1e-9, np.full((240, 240, 3), int(Path(path).stem) * 10, np.uint8) if Path(path).stem == "2"                     else rng.integers(0, 256, (240, 240, 3), dtype=np.uint8)
+        detector = mock.Mock()
+        detector.detect.side_effect = lambda frame: [] if (frame == 20).all() else [((5, 5, 229, 229), frame[5:229, 5:229].copy())]
+        for patch in (mock.patch("frameguard.prepare.video_frames", frames),
+                      mock.patch("frameguard.prepare.FaceDetector", lambda *_: detector)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        return root / "manifest.csv"
+
+    def test_joined_shards_equal_an_unsplit_preparation(self):
+        import json
+        import numpy as np
+        from frameguard.data import Samples, load_crops, read_index
+        from frameguard.prepare import join_shards, prepare
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = self.fake_preparation(root)
+            prepare(manifest, root / "whole", "detector", 64)
+            for i in range(3):
+                prepare(manifest, root / f"part{i}", "detector", 64, shard=(i, 3))
+            join_shards([root / f"part{i}" for i in (2, 0, 1)], root / "joined")
+            whole, joined = read_index(root / "whole"), read_index(root / "joined")
+            self.assertEqual([r["video_id"] for r in joined["videos"]], ["0", "1", "3", "4", "5", "6"])
+            self.assertEqual([r["video_id"] for r in joined["rejected"]], ["2"])
+            for a, b in zip(whole["videos"], joined["videos"]):
+                self.assertEqual({k: v for k, v in a.items() if k != "crops_file"}, {k: v for k, v in b.items() if k != "pack"})
+                raw, packed = load_crops(root / "whole", a), load_crops(root / "joined", b)
+                self.assertEqual(len(raw), len(packed))
+                np.testing.assert_array_equal(raw[:], packed[:])
+                np.testing.assert_array_equal(raw[5:9], packed[5:9])
+                np.testing.assert_array_equal(raw[:100], packed[:100])
+                np.testing.assert_array_equal(raw[-1], packed[-1])
+                with np.load(root / "whole" / a["file"]) as x, np.load(root / "joined" / b["file"]) as y:
+                    np.testing.assert_array_equal(x["timestamps"], y["timestamps"])
+                    np.testing.assert_array_equal(x["tracks"], y["tracks"])
+            raw, packed = Samples(root / "whole", "train"), Samples(root / "joined", "train")
+            self.assertEqual(len(raw), len(packed))
+            for i in (0, 20, len(raw) - 1):
+                self.assertTrue((raw[i][0] == packed[i][0]).all())
+            del raw, packed  # Windows cannot delete a memory-mapped file
+
+            with self.assertRaisesRegex(ValueError, "every preparation part"):
+                join_shards([root / "part0", root / "part1"], root / "missing")
+            index = json.loads((root / "part1/index.json").read_text())
+            (root / "part1/index.json").write_text(json.dumps({**index, "complete": False}))
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                join_shards([root / f"part{i}" for i in range(3)], root / "partial")
+
+    def test_failed_write_stops_preparation(self):
+        # A disk that turned read-only mid-run once made every later video count as "rejected".
+        from unittest import mock
+        from frameguard.prepare import prepare
+        with tempfile.TemporaryDirectory() as directory:
+            manifest = self.fake_preparation(Path(directory))
+            with mock.patch("frameguard.prepare.np.save", side_effect=OSError(30, "Read-only file system")):
+                with self.assertRaises(OSError):
+                    prepare(manifest, Path(directory) / "crops", "detector", 64)
 
 
 if __name__ == "__main__":

@@ -72,8 +72,8 @@ class Tracker:
         return assigned
 
 
-def window_starts(timestamps):
-    """Only continuous 16-frame windows; a gap restarts the stride schedule."""
+def window_starts(timestamps, window=WINDOW, stride=STRIDE):
+    """Only continuous windows (16 frames by default); a gap restarts the stride schedule."""
     segment_start = 0
     for end, timestamp in enumerate(timestamps):
         if not math.isfinite(timestamp) or timestamp < 0:
@@ -81,6 +81,6 @@ def window_starts(timestamps):
         if end and not 0 < timestamp - timestamps[end - 1] <= MAX_GAP:
             segment_start = end
         length = end - segment_start + 1
-        if length >= WINDOW and (length - WINDOW) % STRIDE == 0:
-            yield end - WINDOW + 1
+        if length >= window and (length - window) % stride == 0:
+            yield end - window + 1
 
