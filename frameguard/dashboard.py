@@ -29,7 +29,7 @@ def run_history(root, read, current_reports, current_experiment, current_histori
     def summarise(report, group):
         metrics = report["metrics"].get("temporal", {}).get(group, {})
         return {"group": group, "external": report.get("split") == "external",
-                "temporal": {k: metrics.get(k) for k in ("count", "roc_auc", "accuracy", "f1", "recall", "false_positive_rate")},
+                "temporal": {k: metrics.get(k) for k in ("count", "roc_auc", "accuracy", "f1", "recall", "false_positive_rate", "threshold")},
                 "spatial_auc": report["metrics"].get("spatial", {}).get(group, {}).get("roc_auc"),
                 "predictions": [[p["label"], p["score"], f'{p.get("dataset")}|{p.get("video_id")}']
                                 for p in report["temporal_predictions"] if in_group(p, group)]}
@@ -57,7 +57,9 @@ def run_history(root, read, current_reports, current_experiment, current_histori
                                                                  for g in r["metrics"].get("temporal", {})]
         histories = {h["name"].split(".")[0]: [e.get("validation", {}).get("roc_auc") for e in h["epochs"]]
                      for h in history_files if isinstance(h["epochs"], list)}
+        model = folder / "models/temporal.pt"
         runs.append({"name": "current" if folder == root else folder.name,
+                     "model": model.relative_to(root).as_posix() if model.is_file() else None,
                      "experiment": experiment,
                      "scored": len(test["temporal_predictions"]),
                      "total": len(test["temporal_predictions"]) + len(test.get("unassessed", [])),
@@ -171,10 +173,12 @@ class Handler(BaseHTTPRequestHandler):
         if not state["can_predict"]:
             return self.send_json(409, {"error": "Install dependencies and provide a trained checkpoint and face detector first."})
         query = parse_qs(url.query)
-        checkpoint = query.get("checkpoint", [""])[0]
+        checkpoint, run = query.get("checkpoint", [""])[0], query.get("run", [""])[0]
         suffix = Path(query.get("name", [""])[0]).suffix.lower()
-        if checkpoint not in state["checkpoints"] or suffix not in {".jpg", ".jpeg", ".png", ".mp4"}:
-            return self.send_json(400, {"error": "Choose a listed checkpoint and a JPG, PNG, or MP4 file."})
+        models = {r["name"]: r["model"] for r in state["runs"] if r["model"]}  # run=<name> scores with that run's own model
+        if (run not in models if run else checkpoint not in state["checkpoints"]) or suffix not in {".jpg", ".jpeg", ".png", ".mp4"}:
+            return self.send_json(400, {"error": "Choose a listed checkpoint or run and a JPG, PNG, or MP4 file."})
+        model = ROOT / models[run] if run else ROOT / "models" / checkpoint
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
@@ -200,9 +204,9 @@ class Handler(BaseHTTPRequestHandler):
                         stream.write(chunk)
                         remaining -= len(chunk)
                 # Same frame budget the checkpoint was trained and evaluated with, so scores are comparable.
-                predictor = loaded_predictor(ROOT / "models" / checkpoint)
+                predictor = loaded_predictor(model)
                 frames = predictor.metadata.get("max_samples") or PROTOCOL_FRAMES
-                predict(str(media), ROOT / "models" / checkpoint, ROOT / "models/blaze_face_short_range.tflite", result,
+                predict(str(media), model, ROOT / "models/blaze_face_short_range.tflite", result,
                         max_samples=frames, predictor=predictor)
                 records = [json.loads(line) for line in result.read_text(encoding="utf-8").splitlines()]
             self.send_json(200, {"records": records, "verdict": verdict(records), "max_frames": frames,

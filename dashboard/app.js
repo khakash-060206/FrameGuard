@@ -486,6 +486,7 @@ function uploadHint() {
 function inferenceReady() {
   const online = location.protocol !== 'file:';
   $('analyse').disabled = busy || !online || !state.can_predict || !$('media-file').files.length;
+  $('compare').disabled = $('analyse').disabled || !(state.runs || []).some(r => r.model);
   if (!busy && !$('inference-results').dataset.complete) $('inference-status').textContent = !online ? 'Start the dashboard server (python -m frameguard dashboard) to analyse files.' : !state.can_predict ? 'Analysis needs the ML dependencies, the face detector and a trained model.' : 'Your file stays on this computer and is deleted after analysis.';
 }
 function showVerdict(v, maxFrames) {
@@ -519,6 +520,7 @@ $('media-file').addEventListener('change', () => {
     $('media-preview').append(preview);
   } else $('media-preview').append(el('span', 'Your file appears here.'));
   delete $('inference-results').dataset.complete; $('verdict').hidden = true; inferenceReady();
+  $('compare-results').replaceChildren(el('p', 'Select Compare every run to score this file with each run.', 'empty')); $('compare-truth').textContent = $('compare-note').textContent = '';
 });
 $('analyse').addEventListener('click', async () => {
   const file = $('media-file').files[0]; if (!file || !state.can_predict || busy) return;
@@ -558,6 +560,56 @@ $('analyse').addEventListener('click', async () => {
 });
 
 // ---- Shell: selects, notice, routing, refresh, theme, export ---------------------------------------
+// ---- Run comparer: one file scored by every saved run, next to the answer and score in its saved test report ----
+const fileStem = name => name.replace(/\.(mp4|png|jpe?g)$/i, '');
+const reportStem = key => fileStem(key.slice(key.indexOf('|') + 1).replaceAll('/', '_'));
+const callTag = label => el('span', {manipulated: 'Manipulated', real: 'Real', uncertain: 'Too close to call', unable_to_assess: 'No face found'}[label] || label,
+  `tag ${{manipulated: 'bad', real: 'good', uncertain: 'warn'}[label] || ''}`);
+// The saved test-report entry for a file named after its video ID (e.g. Deepfakes_009_027.mp4 for Deepfakes/009_027).
+function reportEntry(run, stem) {
+  for (const test of [run.known, run.unseen].filter(Boolean)) {
+    const p = test.predictions.find(([, , key]) => reportStem(key) === stem);
+    if (p) return {label: p[0], score: p[1], key: p[2], threshold: test.temporal.threshold};
+  }
+  return null;
+}
+function knownAnswer(stem) {
+  for (const run of state.runs || []) { const p = reportEntry(run, stem); if (p) return {label: p.label, source: p.key.replace('|', ' test video ')}; }
+  const fake = /^(Deepfakes|Face2Face|FaceSwap|NeuralTextures|FaceShifter|Celeb-synthesis)_/.test(stem), real = /^(original|Celeb-real|YouTube-real)_/.test(stem);
+  return fake || real ? {label: fake ? 1 : 0, source: 'its dataset folder', untested: true} : null;
+}
+function compareTable(rows, truth, video) {
+  table('compare-results', ['Run', 'Trained on', 'Verdict', 'Score against threshold', 'Score', 'Threshold', 'Right?', 'Saved test report'], rows.map(({run, label, v, report}) => {
+    const scale = el('div', undefined, 'score-scale mini');
+    if (finite(v?.score)) { const track = el('span', undefined, 'track'), cut = el('span', undefined, 'cut'), pin = el('span', undefined, 'pin'); cut.style.left = `${v.threshold * 100}%`; pin.style.left = `${v.score * 100}%`; scale.append(track, cut, pin); }
+    const call = v?.label === 'manipulated' ? 1 : v?.label === 'real' ? 0 : null;
+    const right = !truth ? '–' : call === null ? el('span', 'No call', 'tag warn') : call === truth.label ? el('span', 'Right', 'tag good') : el('span', 'Wrong', 'tag bad');
+    const saved = !video ? '–' : report ? `${dec(report.score)} (${report.score >= report.threshold ? 'manipulated' : 'real'})` : 'Not in its test set';
+    const trained = `${runChanges(run.experiment)}${run.experiment?.sbi ? ', self-blended images' : ''}`;
+    return [label, trained, v ? callTag(v.label) : 'Scoring…', scale, finite(v?.score) ? dec(v.score) : '–', finite(v?.threshold) ? dec(v.threshold) : '–', right, saved];
+  }), {numeric: [4, 5]});
+}
+$('compare').addEventListener('click', async () => {
+  const file = $('media-file').files[0]; if (!file || !state.can_predict || busy) return;
+  const labels = runLabels(state.runs), runs = state.runs.map((run, i) => ({run, label: labels[i]})).filter(r => r.run.model);
+  const stem = fileStem(file.name), video = /\.mp4$/i.test(file.name), truth = knownAnswer(stem);
+  $('compare-truth').textContent = !truth ? 'This file is not one of the saved test videos, so there is no known answer to check against.'
+    : `Known answer: ${truth.label ? 'manipulated' : 'real'} (from ${truth.source}).${truth.untested ? ' No run tested on it, so a run may have trained on it.' : ''}`;
+  $('compare-note').textContent = video ? 'Saved test report: the score the same run gave this video when it was evaluated. A live score can differ slightly if a face is found in different frames.' : 'Saved test reports score whole videos, so an image has no saved score; a single image is scored by the CNN only.';
+  const rows = runs.map(r => ({...r, v: null, report: reportEntry(r.run, stem)}));
+  busy = true; inferenceReady(); compareTable(rows, truth, video);
+  let message = `Done. ${rows.length} runs compared.`;
+  try {
+    for (const [i, row] of rows.entries()) {
+      $('inference-status').textContent = `Scoring with ${row.label} (${i + 1} of ${rows.length}).${video ? ' Videos can take a minute.' : ''}`;
+      const response = await fetch(`/api/predict?${new URLSearchParams({name: file.name, run: row.run.name})}`, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: file});
+      const result = await response.json(); if (!response.ok) throw new Error(`${row.label}: ${result.error || 'Analysis failed'}`);
+      row.v = result.verdict; compareTable(rows, truth, video);
+    }
+  } catch (error) { message = error.message; }
+  finally { busy = false; inferenceReady(); $('inference-status').textContent = message; }
+});
+
 function selectOptions(select, options, empty) {
   const previous = select.value; select.replaceChildren();
   if (!options.length) { select.append(new Option(empty, '')); select.disabled = true; return; }

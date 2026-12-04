@@ -261,6 +261,7 @@
           <label class="drop"><strong>Choose a file</strong><span id="upload-hint">JPG, PNG or MP4, up to 200 MB</span><input id="media-file" type="file" accept=".jpg,.jpeg,.png,.mp4"></label>
           <label class="field">Model<select id="checkpoint-select"></select></label>
           <button id="analyse" class="button primary wide" type="button" disabled>Analyse</button>
+          <button id="compare" class="button wide" type="button" disabled>Compare every run on this file</button>
           <p id="inference-status" class="status-line" role="status" aria-live="polite"></p>
         </div>
         <div class="sheet">
@@ -273,6 +274,12 @@
         <div id="verdict" class="verdict" role="status" aria-live="polite" hidden></div>
         <div id="inference-results" class="table-wrap"><p class="empty">Choose a file and select Analyse to see a result.</p></div>
         <div id="inference-chart" class="chart" hidden></div>
+      </div>
+      <div class="section sheet">
+        <div class="section-head"><h2>Every run on this file</h2><p>Each run scores the file with its own model, frame budget and validation-chosen threshold.</p></div>
+        <p id="compare-truth" class="note"></p>
+        <div id="compare-results" class="table-wrap"><p class="empty">Choose a file and select Compare every run to score it with Run 1, Run 2 and Run 3.</p></div>
+        <p id="compare-note" class="note"></p>
       </div>
     </section>
   </main>

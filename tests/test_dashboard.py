@@ -75,6 +75,7 @@ class DashboardTests(unittest.TestCase):
         (old / 'runs/test.json').write_text(json.dumps(report('FF++', preds=[{'dataset': 'FF++', 'label': 1, 'score': .8}])))
         (old / 'runs/celeb.json').write_text(json.dumps(report('Celeb', 'external')))
         (old / 'models/spatial.history.json').write_text('[{"epoch": 1, "validation": {"roc_auc": 0.7}}]')
+        (old / 'models/temporal.pt').write_bytes(b'x')
         (self.root / 'runs/archive/run2-failed').mkdir()  # no reports: skipped
         (self.root / 'runs/mixed.json').write_text(json.dumps(report('All datasets')))
         runs = snapshot(self.root)['runs']
@@ -84,6 +85,7 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(runs[0]['unseen']['external'])
         self.assertEqual(runs[0]['histories'], {'spatial': [.7]})
         self.assertIsNone(runs[1]['unseen'])
+        self.assertEqual([r['model'] for r in runs], ['runs/archive/run1-old/models/temporal.pt', None])
         self.assertEqual(runs[1]['groups']['All datasets']['roc_auc'], .9)
 
     def test_loaded_model_is_reused_until_its_file_changes(self):
