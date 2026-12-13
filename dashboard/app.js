@@ -3,7 +3,7 @@
 const $ = id => document.getElementById(id);
 const C = window.FGCharts;
 let state = window.FRAMEGUARD_DATA || {histories: [], reports: [], dependencies: {}, checkpoints: []};
-let stateText = '', shown = 50, mediaURL = null, busy = false;
+let stateText = '', shown = 50, mediaURL = null, busy = false, selection = 0;
 const cache = new Map();
 
 // ---- Formatting and small helpers ---------------------------------------------------------------
@@ -519,17 +519,23 @@ $('media-file').addEventListener('change', () => {
     preview.src = mediaURL; if (preview.tagName === 'VIDEO') preview.controls = true; else preview.alt = 'Chosen image';
     $('media-preview').append(preview);
   } else $('media-preview').append(el('span', 'Your file appears here.'));
-  delete $('inference-results').dataset.complete; $('verdict').hidden = true; inferenceReady();
+  selection++; // a response for an earlier selection is discarded when it arrives
+  delete $('inference-results').dataset.complete; $('verdict').hidden = $('inference-chart').hidden = true;
+  $('inference-results').replaceChildren(el('p', 'Choose a file and select Analyse to see a result.', 'empty'));
+  if (busy) $('inference-status').textContent = 'Finishing the previous file; its result will not be shown.';
+  inferenceReady();
   $('compare-results').replaceChildren(el('p', 'Select Compare every run to score this file with each run.', 'empty')); $('compare-truth').textContent = $('compare-note').textContent = '';
 });
 $('analyse').addEventListener('click', async () => {
   const file = $('media-file').files[0]; if (!file || !state.can_predict || busy) return;
   if (file.size > 200 * 1024 * 1024) { $('inference-status').textContent = 'This file is over 200 MB. Use the command-line predictor for larger videos.'; return; }
   busy = true; inferenceReady(); $('analyse').textContent = 'Analysing'; $('inference-status').textContent = 'Finding and scoring faces. Videos can take a minute.';
+  const mine = selection;
   try {
     const query = new URLSearchParams({name: file.name, checkpoint: $('checkpoint-select').value});
     const response = await fetch(`/api/predict?${query}`, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: file});
-    const result = await response.json(); if (!response.ok) throw new Error(result.error || 'Analysis failed');
+    const result = await response.json(); if (mine !== selection) return;
+    if (!response.ok) throw new Error(result.error || 'Analysis failed');
     showVerdict(result.verdict, result.max_frames);
     const v = result.verdict, margin = v?.uncertain_range ? logit(v.uncertain_range[1]) - logit(v.threshold) : 0;
     const assess = (score, threshold) => Math.abs(logit(Math.min(1 - 1e-7, Math.max(1e-7, score))) - logit(threshold)) < margin ? 'Uncertain' : score >= threshold ? 'Manipulated' : 'Real';
@@ -555,7 +561,7 @@ $('analyse').addEventListener('click', async () => {
         series: [...timelines.map(([id, t], i) => ({name: `Face ${id + 1}`, key: i ? 'k-cnn' : 'k-lstm', markers: t.windows.length < 30, points: t.windows})),
           {name: 'Decision threshold', key: 'k-thr', points: [[0, threshold], [xMax, threshold]]}]});
     }
-  } catch (error) { $('inference-status').textContent = error.message; }
+  } catch (error) { if (mine === selection) $('inference-status').textContent = error.message; }
   finally { busy = false; $('analyse').textContent = 'Analyse'; inferenceReady(); }
 });
 
@@ -598,16 +604,18 @@ $('compare').addEventListener('click', async () => {
   $('compare-note').textContent = video ? 'Saved test report: the score the same run gave this video when it was evaluated. A live score can differ slightly if a face is found in different frames.' : 'Saved test reports score whole videos, so an image has no saved score; a single image is scored by the CNN only.';
   const rows = runs.map(r => ({...r, v: null, report: reportEntry(r.run, stem)}));
   busy = true; inferenceReady(); compareTable(rows, truth, video);
+  const mine = selection;
   let message = `Done. ${rows.length} runs compared.`;
   try {
     for (const [i, row] of rows.entries()) {
       $('inference-status').textContent = `Scoring with ${row.label} (${i + 1} of ${rows.length}).${video ? ' Videos can take a minute.' : ''}`;
       const response = await fetch(`/api/predict?${new URLSearchParams({name: file.name, run: row.run.name})}`, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: file});
-      const result = await response.json(); if (!response.ok) throw new Error(`${row.label}: ${result.error || 'Analysis failed'}`);
+      const result = await response.json(); if (mine !== selection) return;
+      if (!response.ok) throw new Error(`${row.label}: ${result.error || 'Analysis failed'}`);
       row.v = result.verdict; compareTable(rows, truth, video);
     }
   } catch (error) { message = error.message; }
-  finally { busy = false; inferenceReady(); $('inference-status').textContent = message; }
+  finally { busy = false; inferenceReady(); if (mine === selection) $('inference-status').textContent = message; }
 });
 
 function selectOptions(select, options, empty) {
