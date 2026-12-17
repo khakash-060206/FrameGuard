@@ -53,6 +53,39 @@ class MLTests(unittest.TestCase):
         self.assertIsInstance(loaded.tracker, Tracker)
         self.assertFalse(loaded.closed)
 
+    def test_heatmap_uses_each_faces_highest_scoring_frame(self):
+        import cv2
+        import numpy as np
+        import torch
+        from frameguard.infer import Predictor
+        from frameguard.media import SceneCuts, normalise
+        from frameguard.model import FrameGuard
+        from frameguard.temporal import Tracker
+
+        crops = {value: np.full((224, 224, 3), value, np.uint8) for value in (40, 200)}
+
+        class Detector:
+            def detect(self, frame):
+                return [((10, 10, 50, 50), crops[int(frame[0, 0, 0])])]
+
+        torch.manual_seed(0)
+        predictor = Predictor.__new__(Predictor)
+        predictor.model, predictor.device, predictor.detector = FrameGuard().eval(), "cpu", Detector()
+        predictor.metadata = {"stage": "spatial", "threshold_spatial": 0.5}
+        predictor.tracker, predictor.cuts, predictor.best = Tracker(), SceneCuts(), {}
+        for timestamp, value in ((0.0, 40), (0.125, 200)):
+            frame = np.full((64, 64, 3), 90, np.uint8)
+            frame[0, 0, 0] = value  # one marker pixel picks the crop; the frames stay alike, so no scene cut
+            predictor.assess(frame, timestamp)
+        with torch.inference_mode():
+            scores = {v: predictor.model(normalise(c[None])).sigmoid().item() for v, c in crops.items()}
+        top = max(scores, key=scores.get)
+        (face,) = predictor.best_heatmaps()
+        self.assertEqual((face["frames"], face["timestamp"]), (2, 0.0 if top == 40 else 0.125))
+        self.assertAlmostEqual(face["spatial_score"], scores[top], places=5)
+        image = cv2.imdecode(np.frombuffer(face["png"], np.uint8), cv2.IMREAD_COLOR)
+        self.assertEqual(image.shape, (224, 224, 3))
+
     def test_augment_keeps_shape_and_type(self):
         import random
         import numpy as np

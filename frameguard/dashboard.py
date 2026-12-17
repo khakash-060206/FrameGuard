@@ -1,5 +1,6 @@
 """Local, read-only experiment dashboard with an optional inference endpoint."""
 
+import base64
 import importlib.util
 import json
 import os
@@ -209,8 +210,11 @@ class Handler(BaseHTTPRequestHandler):
                 predict(str(media), model, ROOT / "models/blaze_face_short_range.tflite", result,
                         max_samples=frames, predictor=predictor)
                 records = [json.loads(line) for line in result.read_text(encoding="utf-8").splitlines()]
+            heatmaps = []
+            if query.get("heatmaps", [""])[0] == "1":
+                heatmaps = [{**face, "png": base64.b64encode(face["png"]).decode("ascii")} for face in predictor.best_heatmaps()]
             self.send_json(200, {"records": records, "verdict": verdict(records), "max_frames": frames,
-                                 "calibrated": False})
+                                 "calibrated": False, "heatmaps": heatmaps})
         except (ValueError, OSError, RuntimeError, ImportError, KeyError) as error:
             self.send_json(400, {"error": str(error)})
         finally:

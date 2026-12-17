@@ -313,6 +313,11 @@ footer { max-width: 1240px; margin: 0 auto; padding: 0 24px 40px; font-size: 13p
 }
 .filters.inline { border: 0; padding: 0; margin: 0; }
 #inference-chart { max-width: 760px; margin: 18px auto 0; }
+.heatmaps { margin-top: 24px; }
+.heatmap-grid { display: flex; flex-wrap: wrap; gap: 18px; margin-top: 12px; }
+.heatmap-grid figure { margin: 0; width: 224px; }
+.heatmap-grid img { width: 224px; height: 224px; display: block; border-radius: 6px; }
+.heatmap-grid figcaption { font-size: 13px; color: var(--ink-2); margin-top: 6px; font-variant-numeric: tabular-nums; }
 #progress-table td:nth-child(2) { min-width: 220px; }
 #progress-table th { white-space: normal; vertical-align: bottom; }
 #progress-table td:first-child { white-space: nowrap; }

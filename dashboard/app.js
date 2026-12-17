@@ -509,6 +509,20 @@ function showVerdict(v, maxFrames) {
   if (v.label !== 'unable_to_assess') notes.push('Reliable on deepfakes like those in the training datasets; fakes from other tools are often missed, so "no manipulation detected" is not proof a file is real.');
   if (notes.length) box.append(el('small', notes.join(' ')));
 }
+function showHeatmaps(maps, video) {
+  const box = $('heatmaps'); box.querySelectorAll('img').forEach(img => URL.revokeObjectURL(img.src));
+  box.replaceChildren(); box.hidden = !maps.length; if (!maps.length) return;
+  const grid = el('div', undefined, 'heatmap-grid');
+  for (const m of maps) {
+    const figure = el('figure'), img = el('img');
+    // A blob: URL, because the page's Content-Security-Policy allows blob: images but not data: ones.
+    img.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(m.png), c => c.charCodeAt(0))], {type: 'image/png'})); img.width = img.height = 224; img.alt = `Grad-CAM heatmap for face ${m.track_id + 1}`;
+    figure.append(img, el('figcaption', `Face ${m.track_id + 1}${finite(m.timestamp) ? ` at ${m.timestamp.toFixed(1)} s` : ''}: CNN score ${dec(m.spatial_score)}`));
+    grid.append(figure);
+  }
+  box.append(el('h3', 'Where the CNN looked (Grad-CAM)'), grid,
+    el('p', `${video ? 'Each map is from the frame where the CNN scored that face highest. ' : ''}Red marks the face regions that raised the CNN's manipulation score most. Each map is scaled to its own peak, so a face with a low score still shows some red. It explains the CNN's ${video ? 'frame score, not the LSTM\'s video verdict' : 'score'}, and is not a map of manipulated pixels.`, 'note'));
+}
 $('media-file').addEventListener('change', () => {
   if (mediaURL) URL.revokeObjectURL(mediaURL);
   $('media-preview').replaceChildren();
@@ -520,7 +534,7 @@ $('media-file').addEventListener('change', () => {
     $('media-preview').append(preview);
   } else $('media-preview').append(el('span', 'Your file appears here.'));
   selection++; // a response for an earlier selection is discarded when it arrives
-  delete $('inference-results').dataset.complete; $('verdict').hidden = $('inference-chart').hidden = true;
+  delete $('inference-results').dataset.complete; $('verdict').hidden = $('inference-chart').hidden = true; showHeatmaps([]);
   $('inference-results').replaceChildren(el('p', 'Choose a file and select Analyse to see a result.', 'empty'));
   if (busy) $('inference-status').textContent = 'Finishing the previous file; its result will not be shown.';
   inferenceReady();
@@ -532,7 +546,7 @@ $('analyse').addEventListener('click', async () => {
   busy = true; inferenceReady(); $('analyse').textContent = 'Analysing'; $('inference-status').textContent = 'Finding and scoring faces. Videos can take a minute.';
   const mine = selection;
   try {
-    const query = new URLSearchParams({name: file.name, checkpoint: $('checkpoint-select').value});
+    const query = new URLSearchParams({name: file.name, checkpoint: $('checkpoint-select').value, heatmaps: '1'});
     const response = await fetch(`/api/predict?${query}`, {method: 'POST', headers: {'Content-Type': 'application/octet-stream'}, body: file});
     const result = await response.json(); if (mine !== selection) return;
     if (!response.ok) throw new Error(result.error || 'Analysis failed');
@@ -551,6 +565,7 @@ $('analyse').addEventListener('click', async () => {
       const score = t.windows.length ? mean(t.windows.map(p => p[1])) : mean(t.spatial);
       return [`Face ${id + 1}`, num(t.frames), t.windows.length ? num(t.windows.length) : '–', dec(score), dec(t.threshold), assess(score, t.threshold)];
     }), {numeric: [1, 2, 3, 4]});
+    showHeatmaps(result.heatmaps || [], /\.mp4$/i.test(file.name));
     $('inference-results').dataset.complete = 'true';
     $('inference-status').textContent = tracks.size ? `Done. ${tracks.size} face${tracks.size > 1 ? 's' : ''} scored.` : 'No usable face was found, so the file could not be assessed.';
     const timelines = [...tracks].filter(([, t]) => t.windows.length).slice(0, 2);

@@ -25,6 +25,7 @@ class Predictor:
         self.detector = FaceDetector(detector_path, fallback)
         self.device = device
         self.tracker, self.cuts = Tracker(), SceneCuts()
+        self.best = {}  # face key -> its highest-scoring crop so far, for Grad-CAM after a file is scored
 
     def close(self):
         self.detector.close()
@@ -39,7 +40,11 @@ class Predictor:
             with torch.inference_mode():
                 features = self.model.encode(normalise(np.stack([crop for _, crop in faces])).to(self.device))
                 spatial = self.model.image_head(features).squeeze(-1).sigmoid().cpu().tolist()
-                for index, ((box, _), key, score) in enumerate(zip(faces, ids, spatial)):
+                for index, ((box, crop), key, score) in enumerate(zip(faces, ids, spatial)):
+                    seen = self.best.setdefault(key, {"score": -1.0, "frames": 0})
+                    seen["frames"] += 1
+                    if score > seen["score"]:
+                        seen.update(score=score, timestamp=timestamp, crop=crop)
                     mode, start = "spatial", None
                     state = "collecting_frames" if temporal else "spatial_only"
                     threshold = self.metadata["threshold_spatial"]
@@ -61,25 +66,35 @@ class Predictor:
         return {"timestamp": timestamp, "status": "assessed" if results else "unable_to_assess", "faces": results,
                 "processing_ms": (time.perf_counter() - started) * 1000}
 
+    def gradcam(self, crop):
+        """PNG bytes of a Grad-CAM overlay for the image head's manipulation logit on one RGB face crop."""
+        with torch.enable_grad():
+            value = normalise(crop[None]).to(self.device).requires_grad_(True)
+            activations = self.model.features(value)
+            logit = self.model.image_head(self.model.pool(activations).flatten(1)).sum()
+            gradients = torch.autograd.grad(logit, activations)[0]
+            cam = (gradients.mean((2, 3), keepdim=True) * activations).sum(1).relu()[0]
+            cam = cam.detach().cpu().numpy()
+        cam = cv2.resize(cam, (224, 224))
+        cam /= max(float(cam.max()), 1e-8)
+        coloured = cv2.applyColorMap(np.uint8(cam * 255), cv2.COLORMAP_JET)
+        overlay = cv2.addWeighted(cv2.cvtColor(crop, cv2.COLOR_RGB2BGR), 0.6, coloured, 0.4, 0)
+        ok, encoded = cv2.imencode(".png", overlay)
+        if not ok:
+            raise ValueError("Unable to encode Grad-CAM output")
+        return encoded.tobytes()
+
     def heatmaps(self, frame, folder):
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=False)
         for index, (_, crop) in enumerate(self.detector.detect(frame)):
-            with torch.enable_grad():
-                value = normalise(crop[None]).to(self.device).requires_grad_(True)
-                activations = self.model.features(value)
-                logit = self.model.image_head(self.model.pool(activations).flatten(1)).sum()
-                gradients = torch.autograd.grad(logit, activations)[0]
-                cam = (gradients.mean((2, 3), keepdim=True) * activations).sum(1).relu()[0]
-                cam = cam.detach().cpu().numpy()
-            cam = cv2.resize(cam, (224, 224))
-            cam /= max(float(cam.max()), 1e-8)
-            coloured = cv2.applyColorMap(np.uint8(cam * 255), cv2.COLORMAP_JET)
-            overlay = cv2.addWeighted(cv2.cvtColor(crop, cv2.COLOR_RGB2BGR), 0.6, coloured, 0.4, 0)
-            ok, encoded = cv2.imencode(".png", overlay)
-            if not ok:
-                raise ValueError("Unable to encode Grad-CAM output")
-            encoded.tofile(folder / f"face_{index:02d}.png")
+            (folder / f"face_{index:02d}.png").write_bytes(self.gradcam(crop))
+
+    def best_heatmaps(self, limit=4):
+        """Grad-CAM of each face's highest-scoring frame in the last file, longest-tracked faces first."""
+        faces = sorted(self.best.items(), key=lambda item: -item[1]["frames"])[:limit]
+        return [{"track_id": key, "timestamp": face["timestamp"], "spatial_score": face["score"], "frames": face["frames"],
+                 "png": self.gradcam(face["crop"])} for key, face in faces]
 
 
 def webcam_frames(camera=0, duration=30):
@@ -157,7 +172,7 @@ def predict(source, checkpoint, detector_path, output, device="cpu", heatmaps=No
         raise ValueError("Use a new output path to preserve previous predictions")
     owned = predictor is None
     predictor = predictor or Predictor(checkpoint, detector_path, device)
-    predictor.tracker, predictor.cuts = Tracker(), SceneCuts()
+    predictor.tracker, predictor.cuts, predictor.best = Tracker(), SceneCuts(), {}
     output.parent.mkdir(parents=True, exist_ok=True)
     try:
         with output.open("x", encoding="utf-8") as stream:
